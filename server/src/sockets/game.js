@@ -9,7 +9,7 @@ const hashReconnectToken = (token) => createHash("sha256").update(token).digest(
 
 function publicPlayers(room) {
   return [...room.players.values()]
-    .map(({ id, nickname, score }) => ({ id, nickname, score }))
+    .map(({ id, nickname, score, connected }) => ({ id, nickname, score, connected: connected !== false }))
     .sort((a, b) => b.score - a.score);
 }
 
@@ -143,7 +143,7 @@ export function registerGameSockets(io) {
           "INSERT INTO game_players (session_id, nickname, socket_id, reconnect_token_hash) VALUES ($1,$2,$3,$4) RETURNING id",
           [room.id, nickname, socket.id, hashReconnectToken(reconnectToken)]
         );
-        const player = { id: result.rows[0].id, nickname, score: 0, socketId: socket.id, reconnectTokenHash: hashReconnectToken(reconnectToken) };
+        const player = { id: result.rows[0].id, nickname, score: 0, socketId: socket.id, connected: true, reconnectTokenHash: hashReconnectToken(reconnectToken) };
         room.players.set(socket.id, player);
         socket.join(pin);
         socket.data.playerPin = pin;
@@ -175,6 +175,7 @@ export function registerGameSockets(io) {
         const [oldSocketId, player] = entry;
         room.players.delete(oldSocketId);
         player.socketId = socket.id;
+        player.connected = true;
         player.score = Number(row.score);
         room.players.set(socket.id, player);
         if (room.answers.has(oldSocketId)) {
@@ -326,6 +327,7 @@ export function registerGameSockets(io) {
       const room = rooms.get(pin);
       if (room?.players.has(socket.id)) {
         // Keep the player record and score so the same browser can reconnect.
+        room.players.get(socket.id).connected = false;
         sendLobby(io, pin, room);
       }
     });
