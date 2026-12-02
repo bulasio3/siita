@@ -6,6 +6,21 @@ import { requireAdmin } from "../middleware/auth.js";
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
+
+router.get("/public", async (_req, res, next) => {
+  try {
+    const result = await query(`
+      SELECT q.id, q.title, q.description, q.category, COUNT(questions.id)::int AS question_count
+      FROM quizzes q LEFT JOIN questions ON questions.quiz_id=q.id
+      WHERE q.is_published=TRUE
+      GROUP BY q.id
+      HAVING COUNT(questions.id) > 0
+      ORDER BY q.updated_at DESC
+    `);
+    res.json({ quizzes: result.rows });
+  } catch (error) { next(error); }
+});
+
 router.use(requireAdmin);
 
 router.get("/", async (_req, res, next) => {
