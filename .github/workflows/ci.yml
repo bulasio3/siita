@@ -1,6 +1,7 @@
 name: Siita quality checks
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -8,6 +9,7 @@ on:
 
 jobs:
   server-tests:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -25,6 +27,7 @@ jobs:
         run: npm test
 
   frontend-build:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     defaults:
       run:
