@@ -6,6 +6,7 @@ import { Server } from "socket.io";
 import { initialiseDatabase } from "./db.js";
 import authRoutes from "./routes/auth.js";
 import quizRoutes from "./routes/quizzes.js";
+import historyRoutes from "./routes/history.js";
 import { registerGameSockets } from "./sockets/game.js";
 
 const app = express();
@@ -21,6 +22,7 @@ app.get("/api/health", (_req, res) => {
 });
 app.use("/api/auth", authRoutes);
 app.use("/api/quizzes", quizRoutes);
+app.use("/api/history", historyRoutes);
 
 app.use((error, _req, res, _next) => {
   console.error(error);
