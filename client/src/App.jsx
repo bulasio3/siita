@@ -1,105 +1,202 @@
-const features = [
-  {
-    number: "01",
-    title: "Host a game",
-    description: "Choose a quiz, create a room and invite everyone with a game PIN.",
-    action: "Host experience",
-    tone: "violet"
-  },
-  {
-    number: "02",
-    title: "Join a game",
-    description: "Enter the six-digit PIN and your nickname. No player account needed.",
-    action: "Player experience",
-    tone: "coral"
-  },
-  {
-    number: "03",
-    title: "Manage quizzes",
-    description: "Create question sets, organise your question bank and review games.",
-    action: "Admin workspace",
-    tone: "mint"
-  }
-];
+import { useEffect, useMemo, useState } from "react";
+import { io } from "socket.io-client";
+
+const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const socket = io(API, { autoConnect: false });
+const blankQuestion = { question_text: "", option_a: "", option_b: "", option_c: "", option_d: "", correct_option: "A", time_limit: 15, points: 1000 };
+const request = async (path, options = {}, token) => {
+  const response = await fetch(`${API}${path}`, {
+    ...options,
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers }
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.message || "Request failed.");
+  return data;
+};
+
+function Brand() {
+  return <a className="brand" href="#" onClick={(event) => event.preventDefault()}><span className="brand-mark">S</span><span>siita<span className="brand-dot">.</span></span></a>;
+}
 
 function App() {
+  const [view, setView] = useState("home");
+  const [pin, setPin] = useState("");
+  const [nickname, setNickname] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [token, setToken] = useState(() => localStorage.getItem("siita_admin_token") || "");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [quizzes, setQuizzes] = useState([]);
+  const [activeQuiz, setActiveQuiz] = useState(null);
+  const [questions, setQuestions] = useState([]);
+  const [questionForm, setQuestionForm] = useState(blankQuestion);
+  const [gamePin, setGamePin] = useState("");
+  const [players, setPlayers] = useState([]);
+  const [currentQuestion, setCurrentQuestion] = useState(null);
+  const [gameResults, setGameResults] = useState(null);
+  const [leaderboard, setLeaderboard] = useState([]);
+  const [answerLocked, setAnswerLocked] = useState(false);
+  const [answerFeedback, setAnswerFeedback] = useState(null);
+  const [secondsLeft, setSecondsLeft] = useState(15);
+  const [playerTitle, setPlayerTitle] = useState("");
+
+  useEffect(() => {
+    socket.connect();
+    const onLobby = (data) => setPlayers(data.players || []);
+    const onQuestion = (data) => {
+      setCurrentQuestion(data); setGameResults(null); setAnswerLocked(false);
+      setAnswerFeedback(null); setSecondsLeft(data.time_limit);
+      setView((old) => old === "player" ? "player-question" : "host-question");
+    };
+    const onResults = (data) => {
+      setGameResults(data); setLeaderboard(data.leaderboard || []);
+      setView((old) => old.startsWith("player") ? "player-results" : "host-results");
+    };
+    const onFinished = (data) => {
+      setLeaderboard(data.leaderboard || []); setView((old) => old.startsWith("player") ? "player-podium" : "host-podium");
+    };
+    const onLocked = (data) => { setAnswerLocked(true); setAnswerFeedback(data); };
+    socket.on("lobby-updated", onLobby);
+    socket.on("question-started", onQuestion);
+    socket.on("question-results", onResults);
+    socket.on("game-finished", onFinished);
+    socket.on("answer-locked", onLocked);
+    return () => {
+      socket.off("lobby-updated", onLobby); socket.off("question-started", onQuestion);
+      socket.off("question-results", onResults); socket.off("game-finished", onFinished);
+      socket.off("answer-locked", onLocked); socket.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!currentQuestion || !["host-question", "player-question"].includes(view)) return;
+    const timer = setInterval(() => {
+      const end = currentQuestion.ends_at ? new Date(currentQuestion.ends_at).getTime() : Date.now() + secondsLeft * 1000;
+      setSecondsLeft(Math.max(0, Math.ceil((end - Date.now()) / 1000)));
+    }, 200);
+    return () => clearInterval(timer);
+  }, [currentQuestion, view]);
+
+  const loadQuizzes = async () => {
+    const data = await request("/api/quizzes", {}, token);
+    setQuizzes(data.quizzes || []);
+  };
+  const openAdmin = async () => {
+    setMessage(""); setBusy(true);
+    try {
+      if (!token) { setView("admin-login"); return; }
+      await loadQuizzes(); setView("admin");
+    } catch { localStorage.removeItem("siita_admin_token"); setToken(""); setView("admin-login"); }
+    finally { setBusy(false); }
+  };
+  const login = async (event) => {
+    event.preventDefault(); setBusy(true); setMessage("");
+    try {
+      const data = await request("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
+      localStorage.setItem("siita_admin_token", data.token); setToken(data.token);
+      await loadQuizzes(); setView("admin");
+    } catch (error) { setMessage(error.message); }
+    finally { setBusy(false); }
+  };
+  const createQuiz = async () => {
+    const title = window.prompt("What is the quiz title?");
+    if (!title?.trim()) return;
+    try { await request("/api/quizzes", { method: "POST", body: JSON.stringify({ title }) }, token); await loadQuizzes(); }
+    catch (error) { setMessage(error.message); }
+  };
+  const openQuiz = async (quiz) => {
+    try {
+      const data = await request(`/api/quizzes/${quiz.id}`, {}, token);
+      setActiveQuiz(data.quiz); setQuestions(data.questions || []); setView("quiz-editor");
+    } catch (error) { setMessage(error.message); }
+  };
+  const saveQuestion = async (event) => {
+    event.preventDefault(); setBusy(true); setMessage("");
+    try {
+      await request(`/api/quizzes/${activeQuiz.id}/questions`, { method: "POST", body: JSON.stringify(questionForm) }, token);
+      const data = await request(`/api/quizzes/${activeQuiz.id}`, {}, token);
+      setQuestions(data.questions || []); setQuestionForm(blankQuestion); setMessage("Question added successfully.");
+    } catch (error) { setMessage(error.message); }
+    finally { setBusy(false); }
+  };
+  const togglePublish = async (quiz) => {
+    try { await request(`/api/quizzes/${quiz.id}`, { method: "PATCH", body: JSON.stringify({ is_published: !quiz.is_published }) }, token); await loadQuizzes(); }
+    catch (error) { setMessage(error.message); }
+  };
+  const joinGame = () => {
+    setBusy(true); setMessage("");
+    socket.emit("player-join-game", { pin, nickname }, (result) => {
+      setBusy(false);
+      if (!result?.ok) return setMessage(result?.message || "Unable to join game.");
+      setPlayerTitle(result.quizTitle); setView("player");
+    });
+  };
+  const hostGame = (quiz) => {
+    setBusy(true); setMessage("");
+    socket.emit("host-create-game", { quizId: quiz.id }, (result) => {
+      setBusy(false);
+      if (!result?.ok) return setMessage(result?.message || "Unable to create room.");
+      setGamePin(result.pin); setPlayers([]); setActiveQuiz(quiz); setView("host-lobby");
+    });
+  };
+  const startGame = () => socket.emit("host-start-game", { pin: gamePin }, (result) => { if (!result?.ok) setMessage(result?.message); });
+  const nextQuestion = () => socket.emit("host-next-question", { pin: gamePin }, (result) => { if (!result?.ok) setMessage(result?.message); });
+  const endGame = () => socket.emit("host-end-game", { pin: gamePin }, (result) => { if (!result?.ok) setMessage(result?.message); });
+  const submitAnswer = (option) => {
+    if (answerLocked) return;
+    socket.emit("player-submit-answer", { option }, (result) => {
+      if (!result?.ok) setMessage(result?.message || "Answer not accepted.");
+    });
+  };
+  const signOut = () => { localStorage.removeItem("siita_admin_token"); setToken(""); setView("home"); };
+
+  const leaderboardRows = useMemo(() => leaderboard.slice().sort((a, b) => b.score - a.score), [leaderboard]);
+  const backHome = () => { setMessage(""); setView("home"); };
+
   return (
-    <main className="page-shell">
-      <nav className="topbar">
-        <a className="brand" href="/" aria-label="Siita home">
-          <span className="brand-mark">S</span>
-          <span>siita<span className="brand-dot">.</span></span>
-        </a>
-        <span className="topbar-note">PLAY • THINK • WIN</span>
-      </nav>
+    <main className="app-shell">
+      <header className="app-header"><Brand /><div className="header-actions">
+        {view === "home" ? <><button className="text-button" onClick={openAdmin}>Admin</button><span className="header-caption">PLAY • THINK • WIN</span></> : <button className="text-button" onClick={backHome}>← Home</button>}
+      </div></header>
 
-      <section className="hero">
-        <div className="hero-copy">
-          <div className="eyebrow"><span className="live-dot" /> THE QUIZ ROOM IS YOURS</div>
-          <h1>Big questions.<br /><span>Big energy.</span></h1>
-          <p className="hero-description">
-            Bring everyone together for fast, friendly competition.
-            One room, one PIN, and a whole lot of fun.
-          </p>
-          <div className="hero-tags">
-            <span>✦ Live multiplayer</span>
-            <span>◷ Timed challenges</span>
-            <span>♛ Live leaderboard</span>
-          </div>
-        </div>
+      {view === "home" && <><section className="hero">
+        <div className="hero-copy"><div className="eyebrow"><span className="live-dot"/> THE QUIZ ROOM IS YOURS</div>
+          <h1>Big questions.<br/><span>Big energy.</span></h1>
+          <p className="hero-description">Bring everyone together for fast, friendly competition. One room, one PIN, and a whole lot of fun.</p>
+          <div className="hero-tags"><span>✦ Live multiplayer</span><span>◷ Timed challenges</span><span>♛ Live leaderboard</span></div>
+        </div><div className="hero-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><span className="float-shape shape-star">✦</span><span className="float-shape shape-circle">●</span><span className="float-shape shape-plus">＋</span>
+          <div className="score-card"><div className="score-card-top"><span className="mini-brand">siita.</span><span className="live-pill"><i/> LIVE</span></div><div className="question-count">QUESTION 03 / 10</div><div className="fake-question">Which answer<br/>will win it?</div><div className="answer-grid"><span className="answer answer-red">▲</span><span className="answer answer-blue">◆</span><span className="answer answer-yellow">●</span><span className="answer answer-green">■</span></div><div className="score-footer"><span>TIME LEFT</span><strong>00:15</strong></div></div>
+        </div></section>
+        <section className="entry-section"><div className="section-heading"><div><div className="eyebrow">JUMP INTO THE ACTION</div><h2>Ready to play?</h2></div><p>Enter your game PIN and join the room.</p></div>
+          <form className="join-panel" onSubmit={(e) => {e.preventDefault(); joinGame();}}><label>GAME PIN<input inputMode="numeric" maxLength="6" placeholder="Enter 6-digit PIN" value={pin} onChange={(e)=>setPin(e.target.value.replace(/\D/g,""))}/></label><label>YOUR NICKNAME<input maxLength="24" placeholder="Choose a nickname" value={nickname} onChange={(e)=>setNickname(e.target.value)}/></label><button className="primary-button" disabled={busy || pin.length!==6 || nickname.trim().length<2}>{busy ? "Joining…" : "Join game →"}</button></form>
+        </section><footer className="footer"><span>© {new Date().getFullYear()} Siita</span><span>Made for curious minds.</span></footer></>}
 
-        <div className="hero-art" aria-label="Illustration of a quiz game score card">
-          <div className="orbit orbit-one" />
-          <div className="orbit orbit-two" />
-          <span className="float-shape shape-star">✦</span>
-          <span className="float-shape shape-circle">●</span>
-          <span className="float-shape shape-plus">＋</span>
-          <div className="score-card">
-            <div className="score-card-top">
-              <span className="mini-brand">siita.</span>
-              <span className="live-pill"><i /> LIVE</span>
-            </div>
-            <div className="question-count">QUESTION 03 / 10</div>
-            <div className="fake-question">Which answer<br />will win it?</div>
-            <div className="answer-grid">
-              <span className="answer answer-red">▲</span>
-              <span className="answer answer-blue">◆</span>
-              <span className="answer answer-yellow">●</span>
-              <span className="answer answer-green">■</span>
-            </div>
-            <div className="score-footer"><span>TIME LEFT</span><strong>00:15</strong></div>
-          </div>
-        </div>
-      </section>
+      {view === "admin-login" && <section className="center-stage"><form className="surface-card auth-card" onSubmit={login}><div className="eyebrow">SIITA CONTROL ROOM</div><h2>Welcome back.</h2><p>Sign in to manage quizzes and questions.</p><label>ADMIN EMAIL<input type="email" required value={email} onChange={(e)=>setEmail(e.target.value)} placeholder="admin@siita.app"/></label><label>PASSWORD<input type="password" required value={password} onChange={(e)=>setPassword(e.target.value)} placeholder="Your password"/></label><button className="primary-button" disabled={busy}>{busy ? "Signing in…" : "Sign in →"}</button>{message && <p className="notice">{message}</p>}</form></section>}
 
-      <section className="entry-section">
-        <div className="section-heading">
-          <div>
-            <div className="eyebrow">YOUR NEXT MOVE</div>
-            <h2>Choose your way in.</h2>
-          </div>
-          <p>Every great game starts with a first step.</p>
-        </div>
-        <div className="feature-grid">
-          {features.map((feature) => (
-            <article className={`feature-card ${feature.tone}`} key={feature.number}>
-              <div className="feature-number">{feature.number}</div>
-              <div>
-                <h3>{feature.title}</h3>
-                <p>{feature.description}</p>
-              </div>
-              <div className="feature-action">{feature.action}<span>↗</span></div>
-            </article>
-          ))}
-        </div>
-      </section>
+      {view === "admin" && <section className="workspace"><div className="workspace-heading"><div><div className="eyebrow">ADMIN WORKSPACE</div><h2>Your quiz library.</h2><p>Create quizzes, add questions and publish when ready.</p></div><div className="inline-actions"><button className="secondary-button" onClick={signOut}>Sign out</button><button className="primary-button" onClick={createQuiz}>＋ New quiz</button></div></div>
+        {message && <p className="notice">{message}</p>}<div className="quiz-grid">{quizzes.map((quiz)=><article className="quiz-card" key={quiz.id}><div className="quiz-card-top"><span className="quiz-icon">✦</span><span className={quiz.is_published ? "status published":"status"}>{quiz.is_published ? "PUBLISHED":"DRAFT"}</span></div><h3>{quiz.title}</h3><p>{quiz.description || "A new Siita quiz ready for your questions."}</p><div className="quiz-meta">{quiz.question_count} questions · {quiz.category}</div><div className="quiz-actions"><button className="secondary-button" onClick={()=>openQuiz(quiz)}>Edit questions</button><button className="secondary-button" onClick={()=>togglePublish(quiz)}>{quiz.is_published ? "Unpublish":"Publish"}</button><button className="play-button" disabled={!quiz.is_published || !quiz.question_count} onClick={()=>hostGame(quiz)}>Host →</button></div></article>)}
+        {!quizzes.length && <div className="empty-state"><span>✦</span><h3>Your first quiz starts here.</h3><p>Create a quiz, add a few questions and publish it to host a live game.</p><button className="primary-button" onClick={createQuiz}>Create your first quiz</button></div>}</div>
+      </section>}
 
-      <footer className="footer">
-        <span>© {new Date().getFullYear()} Siita</span>
-        <span>Made for curious minds.</span>
-      </footer>
+      {view === "quiz-editor" && activeQuiz && <section className="workspace"><button className="text-button" onClick={()=>setView("admin")}>← Back to quiz library</button><div className="workspace-heading"><div><div className="eyebrow">QUESTION BUILDER</div><h2>{activeQuiz.title}</h2><p>{questions.length} questions in this quiz.</p></div></div><div className="editor-layout"><form className="surface-card question-form" onSubmit={saveQuestion}><h3>Add a question</h3><label>QUESTION<input required value={questionForm.question_text} onChange={(e)=>setQuestionForm({...questionForm,question_text:e.target.value})} placeholder="Type your question"/></label>{["a","b","c","d"].map((key,i)=><label key={key}>OPTION {key.toUpperCase()}<input required value={questionForm[`option_${key}`]} onChange={(e)=>setQuestionForm({...questionForm,[ `option_${key}`]:e.target.value})} placeholder={`Answer option ${i+1}`}/></label>)}<div className="form-row"><label>CORRECT ANSWER<select value={questionForm.correct_option} onChange={(e)=>setQuestionForm({...questionForm,correct_option:e.target.value})}>{["A","B","C","D"].map((v)=><option key={v}>{v}</option>)}</select></label><label>SECONDS<select value={questionForm.time_limit} onChange={(e)=>setQuestionForm({...questionForm,time_limit:Number(e.target.value)})}>{[5,10,15,20,30,45,60].map(v=><option key={v}>{v}</option>)}</select></label></div><button className="primary-button" disabled={busy}>{busy ? "Saving…" : "＋ Add question"}</button>{message && <p className="notice">{message}</p>}</form><div className="question-list"><h3>Questions</h3>{questions.map((q,i)=><article className="question-item" key={q.id}><span className="question-index">{String(i+1).padStart(2,"0")}</span><div><strong>{q.question_text}</strong><p>{q.time_limit}s · Correct answer: {q.correct_option}</p></div><button className="icon-button" onClick={async()=>{await request(`/api/quizzes/${activeQuiz.id}/questions/${q.id}`,{method:"DELETE"},token);setQuestions(questions.filter(x=>x.id!==q.id));}}>×</button></article>)}{!questions.length && <p className="muted">No questions yet. Add your first one.</p>}</div></div></section>}
+
+      {view === "host-lobby" && <section className="center-stage"><div className="surface-card game-card"><div className="eyebrow">YOUR GAME IS READY</div><h2>Share the PIN.</h2><p>{activeQuiz?.title}</p><div className="pin-display">{gamePin}</div><p className="muted">Players can join at siita using this six-digit PIN.</p><div className="player-chips">{players.map((p)=><span key={p.id}>{p.nickname}</span>)}{!players.length && <span>Waiting for players…</span>}</div><div className="game-card-footer"><span>{players.length} players joined</span><button className="primary-button" onClick={startGame} disabled={!players.length}>Start game →</button></div>{message && <p className="notice">{message}</p>}</div></section>}
+
+      {["host-question","player-question"].includes(view) && currentQuestion && <section className="center-stage"><div className="surface-card live-question-card"><div className="live-question-top"><span>QUESTION {currentQuestion.question_number} / {currentQuestion.total_questions}</span><strong>{secondsLeft}s</strong></div><div className="timer-track"><span style={{width:`${Math.max(0,secondsLeft/currentQuestion.time_limit*100)}%`}}/></div><h2>{currentQuestion.question_text}</h2><div className="live-options">{currentQuestion.options.map((option)=><button key={option.key} disabled={view==="host-question" || answerLocked || secondsLeft===0} className={`live-option option-${option.key.toLowerCase()}`} onClick={()=>submitAnswer(option.key)}><b>{option.key}</b>{option.text}</button>)}</div>{view==="host-question" ? <div className="game-card-footer"><span>{players.length} players in room</span><button className="secondary-button" onClick={endGame}>End game</button></div> : <p className="answer-status">{answerLocked ? (answerFeedback?.correct ? `Correct! +${answerFeedback.points} points` : "Answer locked. Keep watching!") : secondsLeft===0 ? "Time is up!" : "Choose your answer before time runs out."}</p>}</div></section>}
+
+      {["host-results","player-results"].includes(view) && <section className="center-stage"><div className="surface-card game-card"><div className="eyebrow">QUESTION RESULTS</div><h2>The correct answer was {gameResults?.correct_option}.</h2><p>{gameResults?.correct_count} of {gameResults?.player_count} players got it right.</p><Leaderboard rows={leaderboardRows}/>{view==="host-results" ? <button className="primary-button" onClick={nextQuestion}>Next question →</button> : <p className="muted">Waiting for the host to continue…</p>}</div></section>}
+
+      {["host-podium","player-podium"].includes(view) && <section className="center-stage"><div className="surface-card game-card"><div className="eyebrow">GAME COMPLETE</div><div className="podium-icon">🏆</div><h2>What a game!</h2><p>Here is the final Siita leaderboard.</p><Leaderboard rows={leaderboardRows}/><button className="primary-button" onClick={backHome}>Back to Siita home</button></div></section>}
+
+      {view === "player" && <section className="center-stage"><div className="surface-card game-card"><div className="eyebrow">YOU ARE IN</div><h2>Welcome, {nickname}!</h2><p>{playerTitle}</p><div className="pin-display small-pin">{gamePin || pin}</div><p className="muted">The host will start the game shortly. Keep this screen open.</p></div></section>}
+      {message && view!=="admin-login" && view!=="admin" && view!=="quiz-editor" && <p className="global-notice">{message}</p>}
     </main>
   );
+}
+
+function Leaderboard({ rows }) {
+  return <div className="leaderboard">{rows.map((row,index)=><div className="leader-row" key={row.id}><span className="leader-rank">{index===0?"👑":index+1}</span><strong>{row.nickname}</strong><span>{row.score.toLocaleString()} pts</span></div>)}</div>;
 }
 
 export default App;
