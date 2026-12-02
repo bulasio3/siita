@@ -1,8 +1,11 @@
 import { Router } from "express";
+import multer from "multer";
+import XLSX from "xlsx";
 import { query } from "../db.js";
 import { requireAdmin } from "../middleware/auth.js";
 
 const router = Router();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
 router.use(requireAdmin);
 
 router.get("/", async (_req, res, next) => {
@@ -91,6 +94,47 @@ router.post("/:id/questions", async (req, res, next) => {
     );
     await query("UPDATE quizzes SET updated_at=NOW() WHERE id=$1", [req.params.id]);
     res.status(201).json({ question: result.rows[0] });
+  } catch (error) { next(error); }
+});
+
+
+router.post("/:id/import", upload.single("file"), async (req, res, next) => {
+  try {
+    if (!req.file) return res.status(400).json({ message: "Choose a CSV or Excel file to import." });
+    const quiz = await query("SELECT id FROM quizzes WHERE id=$1", [req.params.id]);
+    if (!quiz.rows[0]) return res.status(404).json({ message: "Quiz not found." });
+    const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
+    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
+    if (!rows.length) return res.status(400).json({ message: "The file has no question rows." });
+    const normalise = (row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [String(key).trim().toLowerCase().replace(/\s+/g, "_"), value]));
+    const prepared = rows.map(normalise);
+    const valid = prepared.filter((row) =>
+      String(row.question_text || row.question || "").trim() &&
+      ["a","b","c","d"].every((key) => String(row[`option_${key}`] || row[key] || "").trim()) &&
+      ["A","B","C","D"].includes(String(row.correct_option || row.correct_answer || "").trim().toUpperCase())
+    );
+    if (!valid.length) return res.status(400).json({ message: "No valid questions found. Use the documented column names." });
+    const positionResult = await query("SELECT COALESCE(MAX(position),0) AS max_position FROM questions WHERE quiz_id=$1", [req.params.id]);
+    let position = Number(positionResult.rows[0].max_position);
+    const client = await (await import("../db.js")).pool.connect();
+    try {
+      await client.query("BEGIN");
+      for (const row of valid) {
+        position += 1;
+        const get = (key, short) => String(row[key] ?? row[short] ?? "").trim();
+        const limit = Number(row.time_limit || 15);
+        await client.query(
+          `INSERT INTO questions (quiz_id,question_text,option_a,option_b,option_c,option_d,correct_option,time_limit,points,position)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          [req.params.id, get("question_text","question"), get("option_a","a"), get("option_b","b"), get("option_c","c"), get("option_d","d"), String(row.correct_option || row.correct_answer).trim().toUpperCase(), Number.isInteger(limit) && limit >= 5 && limit <= 60 ? limit : 15, 1000, position]
+        );
+      }
+      await client.query("UPDATE quizzes SET updated_at=NOW() WHERE id=$1", [req.params.id]);
+      await client.query("COMMIT");
+    } catch (error) { await client.query("ROLLBACK"); throw error; }
+    finally { client.release(); }
+    res.status(201).json({ imported: valid.length, skipped: rows.length - valid.length, message: `${valid.length} questions imported successfully.` });
   } catch (error) { next(error); }
 });
 
