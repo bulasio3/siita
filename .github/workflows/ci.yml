@@ -24,7 +24,7 @@ jobs:
       - name: Install server dependencies
         run: npm install
       - name: Check server JavaScript syntax
-        run: node --check src/index.js && node --check src/sockets/game.js && node --check src/routes/auth.js && node --check src/routes/quizzes.js && node --check src/routes/history.js && node --check src/middleware/auth.js && node --check src/game/scoring.js
+        run: find src test -type f -name '*.js' -print0 | xargs -0 -n1 node --check
       - name: Run server tests
         run: npm test
 
