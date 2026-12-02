@@ -79,8 +79,8 @@ function App() {
     return () => clearInterval(timer);
   }, [currentQuestion, view]);
 
-  const loadQuizzes = async () => {
-    const data = await request("/api/quizzes", {}, token);
+  const loadQuizzes = async (authToken = token) => {
+    const data = await request("/api/quizzes", {}, authToken);
     setQuizzes(data.quizzes || []);
   };
   const loadHistory = async () => {
@@ -116,7 +116,7 @@ function App() {
     try {
       const data = await request("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
       localStorage.setItem("siita_admin_token", data.token); setToken(data.token);
-      await loadQuizzes(); setView("admin");
+      await loadQuizzes(data.token); setView("admin");
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); }
   };
