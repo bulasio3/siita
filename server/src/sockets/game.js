@@ -1,0 +1,185 @@
+import { query } from "../db.js";
+
+const rooms = new Map();
+const makePin = () => String(Math.floor(100000 + Math.random() * 900000));
+
+function publicPlayers(room) {
+  return [...room.players.values()]
+    .map(({ id, nickname, score }) => ({ id, nickname, score }))
+    .sort((a, b) => b.score - a.score);
+}
+
+function sendLobby(io, pin, room) {
+  io.to(pin).emit("lobby-updated", { pin, players: publicPlayers(room) });
+}
+
+function publicQuestion(question, index, total) {
+  return {
+    id: question.id,
+    question_text: question.question_text,
+    options: [
+      { key: "A", text: question.option_a },
+      { key: "B", text: question.option_b },
+      { key: "C", text: question.option_c },
+      { key: "D", text: question.option_d }
+    ],
+    time_limit: question.time_limit,
+    points: question.points,
+    question_number: index + 1,
+    total_questions: total
+  };
+}
+
+function startQuestion(io, room) {
+  const question = room.questions[room.currentIndex];
+  if (!question) return finishGame(io, room);
+  room.phase = "question";
+  room.questionStartedAt = Date.now();
+  room.answers.clear();
+  const payload = publicQuestion(question, room.currentIndex, room.questions.length);
+  io.to(room.pin).emit("question-started", {
+    ...payload,
+    ends_at: room.questionStartedAt + question.time_limit * 1000
+  });
+  clearTimeout(room.timer);
+  room.timer = setTimeout(() => revealResults(io, room), question.time_limit * 1000);
+}
+
+async function revealResults(io, room) {
+  if (room.phase !== "question") return;
+  clearTimeout(room.timer);
+  room.phase = "results";
+  const question = room.questions[room.currentIndex];
+  const correctCount = [...room.answers.values()].filter((answer) => answer.isCorrect).length;
+  io.to(room.pin).emit("question-results", {
+    correct_option: question.correct_option,
+    correct_count: correctCount,
+    player_count: room.players.size,
+    leaderboard: publicPlayers(room)
+  });
+}
+
+function finishGame(io, room) {
+  clearTimeout(room.timer);
+  room.phase = "podium";
+  io.to(room.pin).emit("game-finished", { leaderboard: publicPlayers(room) });
+}
+
+export function registerGameSockets(io) {
+  io.on("connection", (socket) => {
+    socket.on("host-create-game", async ({ quizId } = {}, callback = () => {}) => {
+      try {
+        const quizResult = await query("SELECT id, title FROM quizzes WHERE id=$1 AND is_published=TRUE", [quizId]);
+        if (!quizResult.rows[0]) return callback({ ok: false, message: "That quiz is unavailable. Ask the host to publish it first." });
+        const questionResult = await query(
+          "SELECT * FROM questions WHERE quiz_id=$1 ORDER BY position, id",
+          [quizId]
+        );
+        if (!questionResult.rows.length) return callback({ ok: false, message: "This quiz has no questions yet." });
+
+        let pin;
+        do { pin = makePin(); } while (rooms.has(pin));
+        const session = await query(
+          "INSERT INTO game_sessions (pin, quiz_id, host_socket_id) VALUES ($1,$2,$3) RETURNING id",
+          [pin, quizId, socket.id]
+        );
+        const room = {
+          id: session.rows[0].id, pin, quiz: quizResult.rows[0], questions: questionResult.rows,
+          hostId: socket.id, players: new Map(), phase: "lobby", currentIndex: 0,
+          answers: new Map(), timer: null
+        };
+        rooms.set(pin, room);
+        socket.join(pin);
+        socket.data.hostPin = pin;
+        callback({ ok: true, pin, quiz: room.quiz, players: [] });
+      } catch (error) {
+        console.error("host-create-game:", error);
+        callback({ ok: false, message: "Unable to create the game right now." });
+      }
+    });
+
+    socket.on("player-join-game", async ({ pin: rawPin, nickname: rawName } = {}, callback = () => {}) => {
+      const pin = String(rawPin || "").trim();
+      const nickname = String(rawName || "").trim().replace(/\s+/g, " ").slice(0, 24);
+      const room = rooms.get(pin);
+      if (!/^\d{6}$/.test(pin) || !room || room.phase !== "lobby") return callback({ ok: false, message: "Game PIN not found or the game has already started." });
+      if (nickname.length < 2) return callback({ ok: false, message: "Choose a nickname with at least 2 characters." });
+      if ([...room.players.values()].some((player) => player.nickname.toLowerCase() === nickname.toLowerCase())) {
+        return callback({ ok: false, message: "That nickname is already taken in this room." });
+      }
+      const result = await query(
+        "INSERT INTO game_players (session_id, nickname, socket_id) VALUES ($1,$2,$3) RETURNING id",
+        [room.id, nickname, socket.id]
+      );
+      const player = { id: result.rows[0].id, nickname, score: 0, socketId: socket.id };
+      room.players.set(socket.id, player);
+      socket.join(pin);
+      socket.data.playerPin = pin;
+      socket.data.playerId = player.id;
+      callback({ ok: true, pin, nickname, quizTitle: room.quiz.title });
+      sendLobby(io, pin, room);
+    });
+
+    socket.on("host-start-game", async ({ pin } = {}, callback = () => {}) => {
+      const room = rooms.get(String(pin || ""));
+      if (!room || room.hostId !== socket.id || room.phase !== "lobby") return callback({ ok: false, message: "Only the host can start this game." });
+      if (!room.players.size) return callback({ ok: false, message: "Wait for at least one player to join." });
+      await query("UPDATE game_sessions SET status='active' WHERE id=$1", [room.id]);
+      callback({ ok: true });
+      startQuestion(io, room);
+    });
+
+    socket.on("player-submit-answer", async ({ option } = {}, callback = () => {}) => {
+      const pin = socket.data.playerPin;
+      const room = rooms.get(pin);
+      const player = room?.players.get(socket.id);
+      const question = room?.questions[room.currentIndex];
+      if (!room || !player || room.phase !== "question" || room.answers.has(socket.id)) {
+        return callback({ ok: false, message: "Your answer was not accepted." });
+      }
+      const selected = String(option || "").toUpperCase();
+      if (!["A", "B", "C", "D"].includes(selected)) return callback({ ok: false, message: "Choose one of the four answers." });
+      const elapsed = Math.max(0, Date.now() - room.questionStartedAt);
+      const isCorrect = selected === question.correct_option;
+      const pointsAwarded = isCorrect
+        ? Math.max(500, Math.round(question.points - (elapsed / (question.time_limit * 1000)) * (question.points / 2)))
+        : 0;
+      player.score += pointsAwarded;
+      room.answers.set(socket.id, { selected, isCorrect, pointsAwarded });
+      await query(
+        `INSERT INTO answers (session_id, player_id, question_id, selected_option, is_correct, response_time_ms, points_awarded)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [room.id, player.id, question.id, selected, isCorrect, elapsed, pointsAwarded]
+      );
+      await query("UPDATE game_players SET score=$1 WHERE id=$2", [player.score, player.id]);
+      callback({ ok: true, correct: isCorrect, points: pointsAwarded });
+      socket.emit("answer-locked", { correct: isCorrect, points: pointsAwarded });
+      if (room.answers.size === room.players.size) revealResults(io, room);
+    });
+
+    socket.on("host-next-question", ({ pin } = {}, callback = () => {}) => {
+      const room = rooms.get(String(pin || ""));
+      if (!room || room.hostId !== socket.id || room.phase !== "results") return callback({ ok: false, message: "The next question is not ready." });
+      room.currentIndex += 1;
+      callback({ ok: true });
+      startQuestion(io, room);
+    });
+
+    socket.on("host-end-game", async ({ pin } = {}, callback = () => {}) => {
+      const room = rooms.get(String(pin || ""));
+      if (!room || room.hostId !== socket.id) return callback({ ok: false, message: "Only the host can end this game." });
+      finishGame(io, room);
+      await query("UPDATE game_sessions SET status='finished', ended_at=NOW() WHERE id=$1", [room.id]);
+      callback({ ok: true });
+    });
+
+    socket.on("disconnect", () => {
+      const pin = socket.data.playerPin;
+      const room = rooms.get(pin);
+      if (room?.players.has(socket.id) && room.phase === "lobby") {
+        room.players.delete(socket.id);
+        sendLobby(io, pin, room);
+      }
+    });
+  });
+}
