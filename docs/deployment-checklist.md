@@ -14,6 +14,7 @@ Deployment will be done after the application build and review.
 - Runtime: Node
 - Build Command: `npm install && npm test`
 - Start Command: `npm start`
+- Health Check Path: `/api/health`
 - Add `DATABASE_URL`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `CLIENT_URL` as environment variables.
 - Use a long random `JWT_SECRET` (at least 32 characters).
 - Set `CLIENT_URL` to the final Vercel frontend origin.
