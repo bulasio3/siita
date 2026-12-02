@@ -142,9 +142,16 @@ router.post("/:id/import", handleQuestionFile, async (req, res, next) => {
     if (!["csv", "xlsx"].includes(extension)) return res.status(400).json({ message: "Only CSV and .xlsx Excel files are supported." });
     const quiz = await query("SELECT id FROM quizzes WHERE id=$1", [req.params.id]);
     if (!quiz.rows[0]) return res.status(404).json({ message: "Quiz not found." });
-    const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
-    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-    const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
+    let rows;
+    try {
+      const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
+      const firstSheetName = workbook.SheetNames[0];
+      const firstSheet = firstSheetName ? workbook.Sheets[firstSheetName] : null;
+      if (!firstSheet) return res.status(400).json({ message: "The file does not contain a readable worksheet." });
+      rows = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
+    } catch {
+      return res.status(400).json({ message: "The file could not be read. Check that it is a valid CSV or .xlsx file." });
+    }
     if (!rows.length) return res.status(400).json({ message: "The file has no question rows." });
     const normalise = (row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [String(key).trim().toLowerCase().replace(/\s+/g, "_"), value]));
     const prepared = rows.map(normalise);
