@@ -31,6 +31,8 @@ Deployment will be done after the application build and review.
 - Check `/api/health` on the Render URL.
 - Sign in to the admin workspace and create a test quiz.
 - Publish it, host a game, join from another browser/device and complete a short test round.
+- Test that a player who leaves the lobby can rejoin with the same nickname.
+- Test that a host disconnect ends the session and displays the final leaderboard.
 - Confirm the game appears in admin game history.
 
 ## Security reminders
