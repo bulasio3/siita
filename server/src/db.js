@@ -58,8 +58,10 @@ export async function initialiseDatabase() {
       pin CHAR(6) UNIQUE NOT NULL,
       quiz_id BIGINT NOT NULL REFERENCES quizzes(id),
       host_socket_id TEXT,
+      host_reconnect_token_hash TEXT,
       status VARCHAR(20) NOT NULL DEFAULT 'lobby',
       current_question INTEGER NOT NULL DEFAULT 0,
+      question_started_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       ended_at TIMESTAMPTZ
     );
@@ -92,6 +94,9 @@ export async function initialiseDatabase() {
     CREATE INDEX IF NOT EXISTS idx_players_session ON game_players(session_id);
     CREATE INDEX IF NOT EXISTS idx_answers_session ON answers(session_id);
     ALTER TABLE game_players ADD COLUMN IF NOT EXISTS reconnect_token_hash TEXT;
+    ALTER TABLE game_sessions ADD COLUMN IF NOT EXISTS host_reconnect_token_hash TEXT;
+    ALTER TABLE game_sessions ADD COLUMN IF NOT EXISTS question_started_at TIMESTAMPTZ;
+    ALTER TABLE game_sessions ADD COLUMN IF NOT EXISTS current_question INTEGER NOT NULL DEFAULT 0;
     CREATE UNIQUE INDEX IF NOT EXISTS idx_game_players_reconnect_token
       ON game_players(reconnect_token_hash) WHERE reconnect_token_hash IS NOT NULL;
   `);
