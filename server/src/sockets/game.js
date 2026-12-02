@@ -1,9 +1,11 @@
-import { randomInt } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { query, pool } from "../db.js";
 import { calculateScore } from "../game/scoring.js";
 
 const rooms = new Map();
 const makePin = () => String(randomInt(100000, 1000000));
+const makeReconnectToken = () => randomBytes(32).toString("hex");
+const hashReconnectToken = (token) => createHash("sha256").update(token).digest("hex");
 
 function publicPlayers(room) {
   return [...room.players.values()]
@@ -136,20 +138,87 @@ export function registerGameSockets(io) {
         return callback({ ok: false, message: "That nickname is already taken in this room." });
       }
       try {
+        const reconnectToken = makeReconnectToken();
         const result = await query(
-          "INSERT INTO game_players (session_id, nickname, socket_id) VALUES ($1,$2,$3) RETURNING id",
-          [room.id, nickname, socket.id]
+          "INSERT INTO game_players (session_id, nickname, socket_id, reconnect_token_hash) VALUES ($1,$2,$3,$4) RETURNING id",
+          [room.id, nickname, socket.id, hashReconnectToken(reconnectToken)]
         );
-        const player = { id: result.rows[0].id, nickname, score: 0, socketId: socket.id };
+        const player = { id: result.rows[0].id, nickname, score: 0, socketId: socket.id, reconnectTokenHash: hashReconnectToken(reconnectToken) };
         room.players.set(socket.id, player);
         socket.join(pin);
         socket.data.playerPin = pin;
         socket.data.playerId = player.id;
-        callback({ ok: true, pin, nickname, quizTitle: room.quiz.title });
+        callback({ ok: true, pin, nickname, quizTitle: room.quiz.title, reconnectToken });
         sendLobby(io, pin, room);
       } catch (error) {
         console.error("player-join-game:", error);
         callback({ ok: false, message: "Unable to join this game right now. Please try again." });
+      }
+    });
+
+    socket.on("player-reconnect", async ({ pin: rawPin, reconnectToken } = {}, callback = () => {}) => {
+      const pin = String(rawPin || "").trim();
+      if (!/^\\d{6}$/.test(pin) || typeof reconnectToken !== "string" || reconnectToken.length !== 64) {
+        return callback({ ok: false, message: "Your saved game session is invalid. Please join again." });
+      }
+      const room = rooms.get(pin);
+      if (!room || room.phase === "closed") return callback({ ok: false, message: "This game is no longer available to reconnect." });
+      try {
+        const saved = await query(
+          "SELECT id, nickname, score FROM game_players WHERE session_id=$1 AND reconnect_token_hash=$2",
+          [room.id, hashReconnectToken(reconnectToken)]
+        );
+        const row = saved.rows[0];
+        if (!row) return callback({ ok: false, message: "Your reconnect session was not recognised." });
+        const entry = [...room.players.entries()].find(([, player]) => String(player.id) === String(row.id));
+        if (!entry) return callback({ ok: false, message: "This player session is no longer active." });
+        const [oldSocketId, player] = entry;
+        room.players.delete(oldSocketId);
+        player.socketId = socket.id;
+        player.score = Number(row.score);
+        room.players.set(socket.id, player);
+        if (room.answers.has(oldSocketId)) {
+          const previousAnswer = room.answers.get(oldSocketId);
+          room.answers.delete(oldSocketId);
+          room.answers.set(socket.id, previousAnswer);
+        }
+        await query("UPDATE game_players SET socket_id=$1 WHERE id=$2", [socket.id, row.id]);
+        socket.join(pin);
+        socket.data.playerPin = pin;
+        socket.data.playerId = player.id;
+        callback({ ok: true, pin, nickname: player.nickname, quizTitle: room.quiz.title, phase: room.phase });
+        if (room.phase === "lobby") {
+          socket.emit("player-session-restored", { pin, nickname: player.nickname, quizTitle: room.quiz.title, phase: room.phase });
+          sendLobby(io, pin, room);
+        } else if (room.phase === "question") {
+          const question = room.questions[room.currentIndex];
+          const endsAt = room.questionStartedAt + question.time_limit * 1000;
+          if (Date.now() >= endsAt) {
+            await revealResults(io, room);
+            socket.emit("question-results", {
+              correct_option: question.correct_option,
+              correct_count: [...room.answers.values()].filter((answer) => answer.isCorrect).length,
+              player_count: room.players.size,
+              leaderboard: publicPlayers(room)
+            });
+          } else {
+            socket.emit("question-started", { ...publicQuestion(question, room.currentIndex, room.questions.length), ends_at: endsAt });
+            if (room.answers.has(socket.id)) socket.emit("answer-locked", room.answers.get(socket.id));
+          }
+        } else if (room.phase === "results") {
+          const question = room.questions[room.currentIndex];
+          socket.emit("question-results", {
+            correct_option: question.correct_option,
+            correct_count: [...room.answers.values()].filter((answer) => answer.isCorrect).length,
+            player_count: room.players.size,
+            leaderboard: publicPlayers(room)
+          });
+        } else if (room.phase === "podium") {
+          socket.emit("game-finished", { leaderboard: publicPlayers(room) });
+        }
+      } catch (error) {
+        console.error("player-reconnect:", error);
+        callback({ ok: false, message: "Unable to restore your game session. Please try again." });
       }
     });
 
@@ -257,17 +326,8 @@ export function registerGameSockets(io) {
 
       const pin = socket.data.playerPin;
       const room = rooms.get(pin);
-      if (room?.players.has(socket.id) && room.phase === "lobby") {
-        const player = room.players.get(socket.id);
-        room.players.delete(socket.id);
-        try {
-          await query(
-            "DELETE FROM game_players WHERE id=$1 AND session_id=$2",
-            [player.id, room.id]
-          );
-        } catch (error) {
-          console.error("Could not remove disconnected lobby player:", error);
-        }
+      if (room?.players.has(socket.id)) {
+        // Keep the player record and score so the same browser can reconnect.
         sendLobby(io, pin, room);
       }
     });
