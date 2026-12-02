@@ -84,6 +84,16 @@ The first administrator is created when the database is initialised and both adm
 
 See [docs/deployment-checklist.md](docs/deployment-checklist.md) before deployment.
 
+## Backend tests
+
+From the `server` directory, run the built-in Node.js test suite with:
+
+```bash
+npm test
+```
+
+The initial unit tests cover the speed-based scoring formula.
+
 ## Important game rules
 
 - The server owns the question timer and answer acceptance window.
