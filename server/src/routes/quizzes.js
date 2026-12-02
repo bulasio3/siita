@@ -104,6 +104,7 @@ router.post("/:id/questions", async (req, res, next) => {
       return res.status(400).json({ message: "Enter the question, all four options and the correct option." });
     }
     if (!Number.isInteger(timeLimit) || timeLimit < 5 || timeLimit > 60) return res.status(400).json({ message: "Time limit must be between 5 and 60 seconds." });
+    if (!Number.isInteger(points) || points < 100 || points > 5000) return res.status(400).json({ message: "Points must be between 100 and 5,000." });
     const positionResult = await query("SELECT COALESCE(MAX(position), 0) + 1 AS next_position FROM questions WHERE quiz_id=$1", [req.params.id]);
     const result = await query(
       `INSERT INTO questions (quiz_id, question_text, option_a, option_b, option_c, option_d, correct_option, time_limit, points, position)
