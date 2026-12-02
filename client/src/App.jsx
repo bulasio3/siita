@@ -27,7 +27,7 @@ function App() {
   const [token, setToken] = useState(() => localStorage.getItem("siita_admin_token") || "");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [quizzes, setQuizzes] = useState([]);
+  const [quizzes, setQuizzes] = useState([]);\n  const [publicQuizzes, setPublicQuizzes] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [activeQuiz, setActiveQuiz] = useState(null);
   const [questions, setQuestions] = useState([]);
@@ -102,6 +102,15 @@ function App() {
       setMessage(data.message + (data.skipped ? ` ${data.skipped} invalid rows skipped.` : ""));
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); event.target.value = ""; }
+  };
+  const openHostMode = async () => {
+    setBusy(true); setMessage("");
+    try {
+      const data = await request("/api/quizzes/public");
+      setPublicQuizzes(data.quizzes || []);
+      setView("host-select");
+    } catch (error) { setMessage(error.message); }
+    finally { setBusy(false); }
   };
   const openAdmin = async () => {
     setMessage(""); setBusy(true);
@@ -203,6 +212,8 @@ function App() {
         <section className="entry-section"><div className="section-heading"><div><div className="eyebrow">JUMP INTO THE ACTION</div><h2>Ready to play?</h2></div><p>Enter your game PIN and join the room.</p></div>
           <form className="join-panel" onSubmit={(e) => {e.preventDefault(); joinGame();}}><label>GAME PIN<input inputMode="numeric" maxLength="6" placeholder="Enter 6-digit PIN" value={pin} onChange={(e)=>setPin(e.target.value.replace(/\D/g,""))}/></label><label>YOUR NICKNAME<input maxLength="24" placeholder="Choose a nickname" value={nickname} onChange={(e)=>setNickname(e.target.value)}/></label><button className="primary-button" disabled={busy || pin.length!==6 || nickname.trim().length<2}>{busy ? "Joining…" : "Join game →"}</button></form>
         </section><footer className="footer"><span>© {new Date().getFullYear()} Siita</span><span>Made for curious minds.</span></footer></>}
+
+      {view === "host-select" && <section className="workspace"><button className="text-button" onClick={backHome}>← Back home</button><div className="workspace-heading"><div><div className="eyebrow">HOST A LIVE GAME</div><h2>Pick your quiz.</h2><p>Choose a published quiz to create a room and invite players.</p></div></div><div className="quiz-grid">{publicQuizzes.map((quiz)=><article className="quiz-card" key={quiz.id}><div className="quiz-card-top"><span className="quiz-icon">✦</span><span className="status published">READY TO PLAY</span></div><h3>{quiz.title}</h3><p>{quiz.description || "A Siita quiz ready for a live challenge."}</p><div className="quiz-meta">{quiz.question_count} questions · {quiz.category}</div><div className="quiz-actions"><button className="primary-button" disabled={busy} onClick={()=>hostGame(quiz)}>Create game room →</button></div></article>)}{!publicQuizzes.length && <div className="empty-state"><h3>No published quizzes yet.</h3><p>An administrator needs to publish a quiz before it can be hosted.</p></div>}</div></section>}
 
       {view === "admin-login" && <section className="center-stage"><form className="surface-card auth-card" onSubmit={login}><div className="eyebrow">SIITA CONTROL ROOM</div><h2>Welcome back.</h2><p>Sign in to manage quizzes and questions.</p><label>ADMIN EMAIL<input type="email" required value={email} onChange={(e)=>setEmail(e.target.value)} placeholder="admin@siita.app"/></label><label>PASSWORD<input type="password" required value={password} onChange={(e)=>setPassword(e.target.value)} placeholder="Your password"/></label><button className="primary-button" disabled={busy}>{busy ? "Signing in…" : "Sign in →"}</button>{message && <p className="notice">{message}</p>}</form></section>}
 
