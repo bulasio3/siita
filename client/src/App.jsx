@@ -47,6 +47,14 @@ function App() {
   const [playerTitle, setPlayerTitle] = useState("");
 
   useEffect(() => {
+    const onConnectError = () => {
+      setMessage("Connection to the Siita game server was lost. Check your connection and try again.");
+    };
+    const onConnect = () => {
+      setMessage((current) => current.startsWith("Connection to the Siita game server") ? "" : current);
+    };
+    socket.on("connect_error", onConnectError);
+    socket.on("connect", onConnect);
     socket.connect();
     const onLobby = (data) => setPlayers(data.players || []);
     const onQuestion = (data) => {
@@ -70,7 +78,9 @@ function App() {
     return () => {
       socket.off("lobby-updated", onLobby); socket.off("question-started", onQuestion);
       socket.off("question-results", onResults); socket.off("game-finished", onFinished);
-      socket.off("answer-locked", onLocked); socket.disconnect();
+      socket.off("answer-locked", onLocked);
+      socket.off("connect_error", onConnectError); socket.off("connect", onConnect);
+      socket.disconnect();
     };
   }, []);
 
