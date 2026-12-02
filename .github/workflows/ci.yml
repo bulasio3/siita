@@ -23,6 +23,8 @@ jobs:
           node-version: 22
       - name: Install server dependencies
         run: npm install
+      - name: Check server JavaScript syntax
+        run: node --check src/index.js && node --check src/sockets/game.js
       - name: Run server tests
         run: npm test
 
