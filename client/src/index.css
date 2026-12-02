@@ -283,3 +283,10 @@ input:focus,select:focus { border-color:#c7f36b; box-shadow:0 0 0 3px rgba(199,2
 .import-actions { display:flex; align-items:center; gap:8px; }
 .template-link { color:#aeb0c7; font-size:10px; text-decoration:underline; text-underline-offset:3px; }
 @media(max-width:760px) { .import-actions { flex-wrap:wrap; } }
+
+.report-grid { display:grid; grid-template-columns:1fr 1fr; gap:15px; align-items:start; }
+.answer-log { padding:13px 0; border-bottom:1px solid rgba(255,255,255,.08); }
+.answer-log strong { font-size:12px; }
+.answer-log p { margin:5px 0; color:#dfe0eb; font-size:11px; line-height:1.5; }
+.answer-log span { color:#aeb0c7; font-size:10px; }
+@media(max-width:760px) { .report-grid { grid-template-columns:1fr; } }
