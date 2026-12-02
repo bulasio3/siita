@@ -1,8 +1,9 @@
+import { randomInt } from "node:crypto";
 import { query, pool } from "../db.js";
 import { calculateScore } from "../game/scoring.js";
 
 const rooms = new Map();
-const makePin = () => String(Math.floor(100000 + Math.random() * 900000));
+const makePin = () => String(randomInt(100000, 1000000));
 
 function publicPlayers(room) {
   return [...room.players.values()]
@@ -91,10 +92,19 @@ export function registerGameSockets(io) {
         if (!questionResult.rows.length) return callback({ ok: false, message: "This quiz has no questions yet." });
 
         let pin;
-        while (true) {
-          pin = makePin();
-          const existing = await query("SELECT 1 FROM game_sessions WHERE pin=$1", [pin]);
-          if (!rooms.has(pin) && existing.rows.length === 0) break;
+        let pinReserved = false;
+        for (let attempt = 0; attempt < 50; attempt += 1) {
+          const candidate = makePin();
+          if (rooms.has(candidate)) continue;
+          const existing = await query("SELECT 1 FROM game_sessions WHERE pin=$1", [candidate]);
+          if (existing.rows.length === 0) {
+            pin = candidate;
+            pinReserved = true;
+            break;
+          }
+        }
+        if (!pinReserved) {
+          return callback({ ok: false, message: "Unable to allocate a game PIN right now. Please try again." });
         }
         const session = await query(
           "INSERT INTO game_sessions (pin, quiz_id, host_socket_id) VALUES ($1,$2,$3) RETURNING id",
