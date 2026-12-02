@@ -1,46 +1,92 @@
-# Siita — Multiplayer Quiz Game
+# Siita — Live Multiplayer Quiz Platform
 
-Siita is a browser-based, real-time multiplayer quiz game. A host creates a game and shares a six-digit PIN; players join from their phones or computers and answer timed multiple-choice questions.
+Siita is a browser-based quiz game for live groups. A host selects a published quiz and shares a six-digit PIN. Players join with a nickname, answer timed multiple-choice questions, earn speed-based points and compete on a live leaderboard.
+
+## Features
+
+### Player experience
+- Join a live room using a six-digit PIN and nickname
+- Four-choice questions with a server-controlled countdown
+- One answer per question
+- Instant answer feedback and live leaderboard
+- Final podium and rankings
+
+### Host experience
+- Create a room from a published quiz
+- Share the room PIN and see players join live
+- Start the game, move between questions and end a session
+- Server-authoritative timer and scoring
+
+### Admin workspace
+- Secure admin sign-in (bcrypt password hashes and JWT sessions)
+- Create, publish and unpublish quizzes
+- Add and remove questions
+- Import questions from CSV or Excel
+- Review recent game sessions and player scores
 
 ## Technology
-- Frontend: React + Vite
-- Backend: Node.js + Express + Socket.IO
+- Frontend: React 19 + Vite
+- Backend: Node.js + Express
+- Real-time: Socket.IO
 - Database: PostgreSQL
-- Deployment target: Vercel (frontend) and Render (backend)
+- Authentication: bcryptjs + JSON Web Tokens
+- Bulk import: SheetJS (CSV, XLSX and XLS)
 
-## Project structure
+## Repository layout
+
 ```
 siita/
-├── client/                 # React application
-└── server/                 # Express API and Socket.IO server
+├── client/                 # React player, host and admin application
+├── server/                 # Express API and Socket.IO game server
+└── docs/
+    └── question-import-template.csv
 ```
 
-## Run locally
+## Question import format
 
-### 1. Start the backend
-```powershell
-cd server
-npm install
-Copy-Item .env.example .env
-npm run dev
-```
-The API health check will be available at http://localhost:5000/api/health.
+Use the sample file at `docs/question-import-template.csv`. The first worksheet (or CSV header row) must contain:
 
-### 2. Start the frontend in a second terminal
-```powershell
-cd client
-npm install
-npm run dev
-```
-Open the local URL printed by Vite (normally http://localhost:5173).
+- `question_text`
+- `option_a`, `option_b`, `option_c`, `option_d`
+- `correct_option` (A, B, C or D)
+- Optional `time_limit` (5–60 seconds)
 
-## Build plan
-1. Project foundation and development environment
-2. PostgreSQL schema and backend API
-3. Real-time game rooms, PINs, timers and scoring
-4. Player experience
-5. Host experience
-6. Admin login, quiz management and bulk question import
-7. Testing and deployment
+The importer validates each row, reports how many were imported and skips invalid rows. Maximum upload size is 2 MB.
 
-The live question timer and scoring will be controlled by the server, not by players' browsers.
+## Environment variables
+
+### Backend (Render or local server)
+
+| Variable | Purpose |
+|---|---|
+| `PORT` | Server port; Render supplies this automatically |
+| `CLIENT_URL` | Frontend origin; comma-separated origins are supported |
+| `DATABASE_URL` | PostgreSQL connection string |
+| `JWT_SECRET` | Long, random secret (at least 32 characters) |
+| `ADMIN_EMAIL` | Initial administrator email |
+| `ADMIN_PASSWORD` | Initial administrator password |
+| `PGSSL` | Set to `true` if your PostgreSQL provider requires SSL |
+
+The first administrator is created when the database is initialised and both admin variables are provided. Choose a unique, strong password and never commit real secrets to this repository.
+
+### Frontend (Vercel)
+
+| Variable | Purpose |
+|---|---|
+| `VITE_API_URL` | Public base URL of the deployed backend, without a trailing slash |
+
+## Deployment plan
+
+- Backend service: Render, with the service root directory set to `server` and start command `npm start`.
+- Database: managed PostgreSQL, connected through `DATABASE_URL`.
+- Frontend: Vercel, with root directory `client`, build command `npm run build` and output directory `dist`.
+- Set the backend `CLIENT_URL` to the deployed Vercel URL and the frontend `VITE_API_URL` to the deployed backend URL.
+
+See [docs/deployment-checklist.md](docs/deployment-checklist.md) before deployment.
+
+## Important game rules
+
+- The server owns the question timer and answer acceptance window.
+- Each player can submit only one answer per question.
+- Correct answers receive between 500 and 1,000 points based on response speed; incorrect and unanswered questions receive zero.
+- Correct answers are not sent to players until the question results are revealed.
