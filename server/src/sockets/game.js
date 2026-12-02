@@ -66,8 +66,15 @@ async function revealResults(io, room) {
 
 function finishGame(io, room) {
   clearTimeout(room.timer);
+  clearTimeout(room.cleanupTimer);
   room.phase = "podium";
   io.to(room.pin).emit("game-finished", { leaderboard: publicPlayers(room) });
+  // Keep the finished room briefly so connected players can view the podium,
+  // then release it so long-running servers do not accumulate stale rooms.
+  room.cleanupTimer = setTimeout(() => {
+    rooms.delete(room.pin);
+  }, 10 * 60 * 1000);
+  room.cleanupTimer.unref?.();
 }
 
 export function registerGameSockets(io) {
@@ -83,7 +90,11 @@ export function registerGameSockets(io) {
         if (!questionResult.rows.length) return callback({ ok: false, message: "This quiz has no questions yet." });
 
         let pin;
-        do { pin = makePin(); } while (rooms.has(pin));
+        while (true) {
+          pin = makePin();
+          const existing = await query("SELECT 1 FROM game_sessions WHERE pin=$1", [pin]);
+          if (!rooms.has(pin) && existing.rows.length === 0) break;
+        }
         const session = await query(
           "INSERT INTO game_sessions (pin, quiz_id, host_socket_id) VALUES ($1,$2,$3) RETURNING id",
           [pin, quizId, socket.id]
