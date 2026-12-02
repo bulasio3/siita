@@ -158,7 +158,7 @@ export function registerGameSockets(io) {
 
     socket.on("player-reconnect", async ({ pin: rawPin, reconnectToken } = {}, callback = () => {}) => {
       const pin = String(rawPin || "").trim();
-      if (!/^\\d{6}$/.test(pin) || typeof reconnectToken !== "string" || reconnectToken.length !== 64) {
+      if (!/^\d{6}$/.test(pin) || typeof reconnectToken !== "string" || reconnectToken.length !== 64) {
         return callback({ ok: false, message: "Your saved game session is invalid. Please join again." });
       }
       const room = rooms.get(pin);
