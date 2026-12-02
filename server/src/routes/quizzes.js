@@ -170,6 +170,48 @@ router.post("/:id/import", upload.single("file"), async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.patch("/:id/questions/:questionId", async (req, res, next) => {
+  try {
+    const existing = await query(
+      "SELECT id FROM questions WHERE id=$1 AND quiz_id=$2",
+      [req.params.questionId, req.params.id]
+    );
+    if (!existing.rows[0]) return res.status(404).json({ message: "Question not found." });
+
+    const sessions = await query(
+      "SELECT COUNT(*)::int AS total FROM game_sessions WHERE quiz_id=$1",
+      [req.params.id]
+    );
+    if (sessions.rows[0].total > 0) {
+      return res.status(409).json({ message: "This quiz has game history. Questions cannot be edited because previous reports must remain accurate." });
+    }
+
+    const body = req.body;
+    const questionText = String(body.question_text || "").trim();
+    const options = ["A", "B", "C", "D"].map((key) => String(body[`option_${key.toLowerCase()}`] || "").trim());
+    const correct = String(body.correct_option || "").toUpperCase();
+    const timeLimit = Number(body.time_limit);
+    const points = Number(body.points);
+    if (!questionText || options.some((option) => !option) || !["A", "B", "C", "D"].includes(correct)) {
+      return res.status(400).json({ message: "Enter the question, all four options and the correct option." });
+    }
+    if (!Number.isInteger(timeLimit) || timeLimit < 5 || timeLimit > 60) {
+      return res.status(400).json({ message: "Time limit must be between 5 and 60 seconds." });
+    }
+    if (!Number.isInteger(points) || points < 100 || points > 5000) {
+      return res.status(400).json({ message: "Points must be between 100 and 5,000." });
+    }
+
+    const updated = await query(
+      `UPDATE questions SET question_text=$1,option_a=$2,option_b=$3,option_c=$4,option_d=$5,
+       correct_option=$6,time_limit=$7,points=$8 WHERE id=$9 AND quiz_id=$10 RETURNING *`,
+      [questionText, ...options, correct, timeLimit, points, req.params.questionId, req.params.id]
+    );
+    await query("UPDATE quizzes SET updated_at=NOW() WHERE id=$1", [req.params.id]);
+    res.json({ question: updated.rows[0] });
+  } catch (error) { next(error); }
+});
+
 router.delete("/:id/questions/:questionId", async (req, res, next) => {
   try {
     const existing = await query("SELECT id FROM questions WHERE id=$1 AND quiz_id=$2", [req.params.questionId, req.params.id]);
