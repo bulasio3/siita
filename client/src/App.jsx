@@ -53,6 +53,25 @@ function App() {
     };
     const onConnect = () => {
       setMessage((current) => current.startsWith("Connection to the Siita game server") ? "" : current);
+      const savedSession = localStorage.getItem("siita_player_session");
+      if (!savedSession) return;
+      try {
+        const session = JSON.parse(savedSession);
+        socket.emit("player-reconnect", session, (result) => {
+          if (!result?.ok) {
+            setMessage(result?.message || "Could not restore your previous game session.");
+            return;
+          }
+          setGamePin(result.pin);
+          setPin(result.pin);
+          setNickname(result.nickname);
+          setPlayerTitle(result.quizTitle);
+          setView("player");
+          setMessage("Your game session has been restored.");
+        });
+      } catch {
+        localStorage.removeItem("siita_player_session");
+      }
     };
     socket.on("connect_error", onConnectError);
     socket.on("connect", onConnect);
@@ -238,6 +257,7 @@ function App() {
       setBusy(false);
       if (!result?.ok) return setMessage(result?.message || "Unable to join game.");
       setGamePin(pin); setPlayerTitle(result.quizTitle); setView("player");
+      localStorage.setItem("siita_player_session", JSON.stringify({ pin, reconnectToken: result.reconnectToken }));
     });
   };
   const hostGame = (quiz) => {
@@ -260,7 +280,11 @@ function App() {
   const signOut = () => { localStorage.removeItem("siita_admin_token"); setToken(""); setView("home"); };
 
   const leaderboardRows = useMemo(() => leaderboard.slice().sort((a, b) => b.score - a.score), [leaderboard]);
-  const backHome = () => { setMessage(""); setView("home"); };
+  const backHome = () => {
+    if (view.startsWith("player")) localStorage.removeItem("siita_player_session");
+    setMessage("");
+    setView("home");
+  };
 
   return (
     <main className="app-shell">
