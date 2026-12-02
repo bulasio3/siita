@@ -1,7 +1,7 @@
 import { Router } from "express";
 import multer from "multer";
 import XLSX from "xlsx";
-import { query } from "../db.js";
+import { query, pool } from "../db.js";
 import { requireAdmin } from "../middleware/auth.js";
 
 const router = Router();
@@ -135,7 +135,7 @@ router.post("/:id/import", upload.single("file"), async (req, res, next) => {
     if (!valid.length) return res.status(400).json({ message: "No valid questions found. Use the documented column names." });
     const positionResult = await query("SELECT COALESCE(MAX(position),0) AS max_position FROM questions WHERE quiz_id=$1", [req.params.id]);
     let position = Number(positionResult.rows[0].max_position);
-    const client = await (await import("../db.js")).pool.connect();
+    const client = await pool.connect();
     try {
       await client.query("BEGIN");
       for (const row of valid) {
