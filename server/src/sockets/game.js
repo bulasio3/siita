@@ -167,8 +167,9 @@ export function registerGameSockets(io) {
         timeLimitSeconds: question.time_limit,
         maxPoints: question.points
       });
-      const client = await pool.connect();
+      let client;
       try {
+        client = await pool.connect();
         await client.query("BEGIN");
         await client.query(
           `INSERT INTO answers (session_id, player_id, question_id, selected_option, is_correct, response_time_ms, points_awarded)
@@ -186,11 +187,11 @@ export function registerGameSockets(io) {
         socket.emit("answer-locked", { correct: isCorrect, points: pointsAwarded });
         if (room.answers.size === room.players.size) revealResults(io, room);
       } catch (error) {
-        await client.query("ROLLBACK").catch(() => {});
+        if (client) await client.query("ROLLBACK").catch(() => {});
         console.error("player-submit-answer:", error);
         callback({ ok: false, message: "Your answer could not be saved. Please try again." });
       } finally {
-        client.release();
+        client?.release();
       }
     });
 
