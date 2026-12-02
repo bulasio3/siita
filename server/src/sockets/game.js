@@ -72,6 +72,7 @@ function finishGame(io, room) {
   // Keep the finished room briefly so connected players can view the podium,
   // then release it so long-running servers do not accumulate stale rooms.
   room.cleanupTimer = setTimeout(() => {
+    io.in(room.pin).socketsLeave(room.pin);
     rooms.delete(room.pin);
   }, 10 * 60 * 1000);
   room.cleanupTimer.unref?.();
