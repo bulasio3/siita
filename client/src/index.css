@@ -315,3 +315,12 @@ input:focus,select:focus { border-color:#c7f36b; box-shadow:0 0 0 3px rgba(199,2
 .confetti span:nth-child(5) { left:48%; color:#39bd91; animation-delay:-.4s; }
 .confetti span:nth-child(6) { right:43%; color:#f35c69; animation-delay:-2s; }
 @keyframes confetti-drift { 0%,100% { transform:translateY(-5px) rotate(0deg); opacity:.5; } 50% { transform:translateY(22px) rotate(70deg); opacity:1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
