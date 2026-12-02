@@ -150,7 +150,7 @@ function App() {
     socket.emit("player-join-game", { pin, nickname }, (result) => {
       setBusy(false);
       if (!result?.ok) return setMessage(result?.message || "Unable to join game.");
-      setPlayerTitle(result.quizTitle); setView("player");
+      setGamePin(pin); setPlayerTitle(result.quizTitle); setView("player");
     });
   };
   const hostGame = (quiz) => {
