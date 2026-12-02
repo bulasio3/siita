@@ -296,9 +296,9 @@ export function registerGameSockets(io) {
       if (!room || room.hostId !== socket.id || room.phase !== "lobby") return callback({ ok: false, message: "Only the host can start this game." });
       if (!room.players.size) return callback({ ok: false, message: "Wait for at least one player to join." });
       try {
-        await query("UPDATE game_sessions SET status='active' WHERE id=$1", [room.id]);
-        callback({ ok: true });
         await startQuestion(io, room);
+        if (room.phase === "question") callback({ ok: true });
+        else callback({ ok: false, message: "The game could not be started. Please try again." });
       } catch (error) {
         console.error("host-start-game:", error);
         callback({ ok: false, message: "Unable to start the game. Please try again." });
@@ -355,12 +355,17 @@ export function registerGameSockets(io) {
       }
     });
 
-    socket.on("host-next-question", ({ pin } = {}, callback = () => {}) => {
+    socket.on("host-next-question", async ({ pin } = {}, callback = () => {}) => {
       const room = rooms.get(String(pin || ""));
       if (!room || room.hostId !== socket.id || room.phase !== "results") return callback({ ok: false, message: "The next question is not ready." });
       room.currentIndex += 1;
-      callback({ ok: true });
-      startQuestion(io, room).catch((error) => console.error("Could not start next question:", error));
+      try {
+        await startQuestion(io, room);
+        callback({ ok: true, finished: room.phase === "podium" });
+      } catch (error) {
+        console.error("Could not start next question:", error);
+        callback({ ok: false, message: "Unable to start the next question. Please try again." });
+      }
     });
 
     socket.on("host-end-game", async ({ pin } = {}, callback = () => {}) => {
