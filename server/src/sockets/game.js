@@ -1,4 +1,5 @@
 import { query } from "../db.js";
+import { calculateScore } from "../game/scoring.js";
 
 const rooms = new Map();
 const makePin = () => String(Math.floor(100000 + Math.random() * 900000));
@@ -150,9 +151,12 @@ export function registerGameSockets(io) {
         return callback({ ok: false, message: "Time is up. Your answer was not accepted." });
       }
       const isCorrect = selected === question.correct_option;
-      const pointsAwarded = isCorrect
-        ? Math.max(500, Math.round(question.points - (elapsed / (question.time_limit * 1000)) * (question.points / 2)))
-        : 0;
+      const pointsAwarded = calculateScore({
+        isCorrect,
+        elapsedMs: elapsed,
+        timeLimitSeconds: question.time_limit,
+        maxPoints: question.points
+      });
       player.score += pointsAwarded;
       room.answers.set(socket.id, { selected, isCorrect, pointsAwarded });
       await query(
