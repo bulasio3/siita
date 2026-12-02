@@ -4,7 +4,7 @@ import cors from "cors";
 import helmet from "helmet";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
-import { initialiseDatabase } from "./db.js";
+import { initialiseDatabase, query, pool } from "./db.js";
 import authRoutes from "./routes/auth.js";
 import quizRoutes from "./routes/quizzes.js";
 import historyRoutes from "./routes/history.js";
@@ -19,8 +19,14 @@ app.use(helmet());
 app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json({ limit: "1mb" }));
 
-app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok", app: "Siita API", message: "The Siita server is running." });
+app.get("/api/health", async (_req, res) => {
+  try {
+    await query("SELECT 1");
+    res.json({ status: "ok", database: "connected", app: "Siita API", message: "The Siita server and database are ready." });
+  } catch (error) {
+    console.error("Health check database query failed:", error.message);
+    res.status(503).json({ status: "unavailable", database: "disconnected", app: "Siita API", message: "The database is not available." });
+  }
 });
 app.use("/api/auth", authRoutes);
 app.use("/api/quizzes", quizRoutes);
@@ -46,3 +52,15 @@ try {
 }
 
 httpServer.listen(port, () => console.log(`Siita API listening on port ${port}`));
+
+const shutdown = (signal) => {
+  console.log(`${signal} received. Closing Siita server...`);
+  httpServer.close(async () => {
+    await pool.end();
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 10000).unref();
+};
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
