@@ -91,6 +91,9 @@ export async function initialiseDatabase() {
     CREATE INDEX IF NOT EXISTS idx_sessions_pin ON game_sessions(pin);
     CREATE INDEX IF NOT EXISTS idx_players_session ON game_players(session_id);
     CREATE INDEX IF NOT EXISTS idx_answers_session ON answers(session_id);
+    ALTER TABLE game_players ADD COLUMN IF NOT EXISTS reconnect_token_hash TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_game_players_reconnect_token
+      ON game_players(reconnect_token_hash) WHERE reconnect_token_hash IS NOT NULL;
   `);
 
   if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
