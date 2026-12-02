@@ -21,7 +21,7 @@ Siita is a browser-based quiz game for live groups. A host selects a published q
 ### Admin workspace
 - Secure admin sign-in (bcrypt password hashes and JWT sessions)
 - Create, publish and unpublish quizzes
-- Add and remove questions
+- Add, edit and remove questions (with historical-game safeguards)
 - Import questions from CSV or Excel
 - Review recent game sessions and player scores
 
