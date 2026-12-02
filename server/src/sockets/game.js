@@ -113,26 +113,36 @@ export function registerGameSockets(io) {
       if ([...room.players.values()].some((player) => player.nickname.toLowerCase() === nickname.toLowerCase())) {
         return callback({ ok: false, message: "That nickname is already taken in this room." });
       }
-      const result = await query(
-        "INSERT INTO game_players (session_id, nickname, socket_id) VALUES ($1,$2,$3) RETURNING id",
-        [room.id, nickname, socket.id]
-      );
-      const player = { id: result.rows[0].id, nickname, score: 0, socketId: socket.id };
-      room.players.set(socket.id, player);
-      socket.join(pin);
-      socket.data.playerPin = pin;
-      socket.data.playerId = player.id;
-      callback({ ok: true, pin, nickname, quizTitle: room.quiz.title });
-      sendLobby(io, pin, room);
+      try {
+        const result = await query(
+          "INSERT INTO game_players (session_id, nickname, socket_id) VALUES ($1,$2,$3) RETURNING id",
+          [room.id, nickname, socket.id]
+        );
+        const player = { id: result.rows[0].id, nickname, score: 0, socketId: socket.id };
+        room.players.set(socket.id, player);
+        socket.join(pin);
+        socket.data.playerPin = pin;
+        socket.data.playerId = player.id;
+        callback({ ok: true, pin, nickname, quizTitle: room.quiz.title });
+        sendLobby(io, pin, room);
+      } catch (error) {
+        console.error("player-join-game:", error);
+        callback({ ok: false, message: "Unable to join this game right now. Please try again." });
+      }
     });
 
     socket.on("host-start-game", async ({ pin } = {}, callback = () => {}) => {
       const room = rooms.get(String(pin || ""));
       if (!room || room.hostId !== socket.id || room.phase !== "lobby") return callback({ ok: false, message: "Only the host can start this game." });
       if (!room.players.size) return callback({ ok: false, message: "Wait for at least one player to join." });
-      await query("UPDATE game_sessions SET status='active' WHERE id=$1", [room.id]);
-      callback({ ok: true });
-      startQuestion(io, room);
+      try {
+        await query("UPDATE game_sessions SET status='active' WHERE id=$1", [room.id]);
+        callback({ ok: true });
+        startQuestion(io, room);
+      } catch (error) {
+        console.error("host-start-game:", error);
+        callback({ ok: false, message: "Unable to start the game. Please try again." });
+      }
     });
 
     socket.on("player-submit-answer", async ({ option } = {}, callback = () => {}) => {
@@ -159,15 +169,22 @@ export function registerGameSockets(io) {
       });
       player.score += pointsAwarded;
       room.answers.set(socket.id, { selected, isCorrect, pointsAwarded });
-      await query(
-        `INSERT INTO answers (session_id, player_id, question_id, selected_option, is_correct, response_time_ms, points_awarded)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [room.id, player.id, question.id, selected, isCorrect, elapsed, pointsAwarded]
-      );
-      await query("UPDATE game_players SET score=$1 WHERE id=$2", [player.score, player.id]);
-      callback({ ok: true, correct: isCorrect, points: pointsAwarded });
-      socket.emit("answer-locked", { correct: isCorrect, points: pointsAwarded });
-      if (room.answers.size === room.players.size) revealResults(io, room);
+      try {
+        await query(
+          `INSERT INTO answers (session_id, player_id, question_id, selected_option, is_correct, response_time_ms, points_awarded)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          [room.id, player.id, question.id, selected, isCorrect, elapsed, pointsAwarded]
+        );
+        await query("UPDATE game_players SET score=$1 WHERE id=$2", [player.score, player.id]);
+        callback({ ok: true, correct: isCorrect, points: pointsAwarded });
+        socket.emit("answer-locked", { correct: isCorrect, points: pointsAwarded });
+        if (room.answers.size === room.players.size) revealResults(io, room);
+      } catch (error) {
+        console.error("player-submit-answer:", error);
+        room.answers.delete(socket.id);
+        player.score -= pointsAwarded;
+        callback({ ok: false, message: "Your answer could not be saved. Please try again." });
+      }
     });
 
     socket.on("host-next-question", ({ pin } = {}, callback = () => {}) => {
@@ -181,9 +198,14 @@ export function registerGameSockets(io) {
     socket.on("host-end-game", async ({ pin } = {}, callback = () => {}) => {
       const room = rooms.get(String(pin || ""));
       if (!room || room.hostId !== socket.id) return callback({ ok: false, message: "Only the host can end this game." });
-      finishGame(io, room);
-      await query("UPDATE game_sessions SET status='finished', ended_at=NOW() WHERE id=$1", [room.id]);
-      callback({ ok: true });
+      try {
+        await query("UPDATE game_sessions SET status='finished', ended_at=NOW() WHERE id=$1", [room.id]);
+        finishGame(io, room);
+        callback({ ok: true });
+      } catch (error) {
+        console.error("host-end-game:", error);
+        callback({ ok: false, message: "Unable to save the game ending. Please try again." });
+      }
     });
 
     socket.on("disconnect", () => {
