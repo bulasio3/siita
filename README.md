@@ -11,12 +11,14 @@ Siita is a browser-based quiz game for live groups. A host selects a published q
 - Instant answer feedback and live leaderboard
 - Final podium and rankings
 - Clear connection feedback if the game server becomes unreachable
+- Restore a player's nickname, score and current game state after a temporary disconnect or backend restart
 
 ### Host experience
 - Create a room from a published quiz
 - Share the room PIN and see players join live
 - Start the game, move between questions and end a session
-- Server-authoritative timer and scoring
+- Reclaim a host session after reconnecting or a backend restart
+- Server-authoritative timer and scoring, with active game state persisted in PostgreSQL
 
 ### Admin workspace
 - Secure admin sign-in (bcrypt password hashes and JWT sessions)
