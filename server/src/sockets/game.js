@@ -182,6 +182,12 @@ export function registerGameSockets(io) {
         if (!session || !room || session.host_reconnect_token_hash !== hashReconnectToken(reconnectToken)) {
           return callback({ ok: false, message: "This host session could not be restored." });
         }
+        // A reconnect token represents one active host socket. Remove any
+        // previous socket using it so stale tabs stop receiving room events.
+        const previousHostId = room.hostId;
+        if (previousHostId && previousHostId !== socket.id) {
+          io.sockets.sockets.get(previousHostId)?.leave(pin);
+        }
         room.hostId = socket.id;
         socket.data.hostPin = pin;
         socket.join(pin);
@@ -249,6 +255,11 @@ export function registerGameSockets(io) {
         const entry = [...room.players.entries()].find(([, player]) => String(player.id) === String(row.id));
         if (!entry) return callback({ ok: false, message: "This player session is no longer active." });
         const [oldSocketId, player] = entry;
+        // Reconnect tokens are single-session: evict the previous socket from
+        // the room so an old tab cannot keep receiving live game broadcasts.
+        if (oldSocketId !== socket.id) {
+          io.sockets.sockets.get(oldSocketId)?.leave(pin);
+        }
         room.players.delete(oldSocketId);
         player.socketId = socket.id;
         player.connected = true;
