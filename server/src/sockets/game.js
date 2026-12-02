@@ -395,3 +395,98 @@ export function registerGameSockets(io) {
     });
   });
 }
+
+export async function restoreActiveGames(io) {
+  const sessions = await query(
+    `SELECT s.id, s.pin, s.quiz_id, s.status, s.current_question, s.question_started_at,
+            s.host_reconnect_token_hash, q.title AS quiz_title
+     FROM game_sessions s
+     JOIN quizzes q ON q.id=s.quiz_id
+     WHERE s.status IN ('lobby','active','results')
+     ORDER BY s.created_at ASC`
+  );
+
+  for (const session of sessions.rows) {
+    try {
+      const [questionResult, playerResult] = await Promise.all([
+        query("SELECT * FROM questions WHERE quiz_id=$1 ORDER BY position, id", [session.quiz_id]),
+        query(
+          "SELECT id, nickname, score, reconnect_token_hash FROM game_players WHERE session_id=$1 ORDER BY joined_at, id",
+          [session.id]
+        )
+      ]);
+      if (!questionResult.rows.length) {
+        await query("UPDATE game_sessions SET status='finished', ended_at=NOW() WHERE id=$1", [session.id]);
+        continue;
+      }
+
+      const players = new Map();
+      for (const row of playerResult.rows) {
+        const offlineSocketId = `offline-${row.id}`;
+        players.set(offlineSocketId, {
+          id: row.id,
+          nickname: row.nickname,
+          score: Number(row.score),
+          socketId: offlineSocketId,
+          connected: false,
+          reconnectTokenHash: row.reconnect_token_hash
+        });
+      }
+
+      const currentIndex = Math.max(0, Math.min(Number(session.current_question) || 0, questionResult.rows.length - 1));
+      const room = {
+        id: session.id,
+        pin: session.pin,
+        quiz: { id: session.quiz_id, title: session.quiz_title },
+        questions: questionResult.rows,
+        hostId: null,
+        hostReconnectTokenHash: session.host_reconnect_token_hash,
+        players,
+        phase: session.status === "active" ? "question" : session.status === "results" ? "results" : "lobby",
+        currentIndex,
+        answers: new Map(),
+        timer: null,
+        cleanupTimer: null,
+        questionStartedAt: session.question_started_at ? new Date(session.question_started_at).getTime() : null
+      };
+
+      if (room.phase === "question") {
+        if (!Number.isFinite(room.questionStartedAt)) {
+          room.phase = "results";
+          await query("UPDATE game_sessions SET status='results' WHERE id=$1", [room.id]);
+        } else {
+          const question = room.questions[room.currentIndex];
+          const answerRows = await query(
+            "SELECT a.player_id, a.selected_option, a.is_correct, a.points_awarded FROM answers a WHERE a.session_id=$1 AND a.question_id=$2",
+            [room.id, question.id]
+          );
+          for (const answer of answerRows.rows) {
+            const playerEntry = [...room.players.entries()].find(([, player]) => String(player.id) === String(answer.player_id));
+            if (playerEntry) {
+              room.answers.set(playerEntry[0], {
+                selected: answer.selected_option,
+                isCorrect: answer.is_correct,
+                pointsAwarded: Number(answer.points_awarded)
+              });
+            }
+          }
+        }
+      }
+
+      rooms.set(room.pin, room);
+      if (room.phase === "question") {
+        const question = room.questions[room.currentIndex];
+        const remainingMs = room.questionStartedAt + question.time_limit * 1000 - Date.now();
+        if (remainingMs <= 0 || room.answers.size === room.players.size) {
+          await revealResults(io, room);
+        } else {
+          room.timer = setTimeout(() => revealResults(io, room), remainingMs);
+        }
+      }
+    } catch (error) {
+      console.error(`Could not restore game session ${session.id}:`, error);
+    }
+  }
+
+  console.log(`Restored ${rooms.size} active Siita game room(s) from PostgreSQL.`);
+}
