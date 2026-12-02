@@ -34,7 +34,7 @@ function publicQuestion(question, index, total) {
   };
 }
 
-function startQuestion(io, room) {
+async function startQuestion(io, room) {
   const question = room.questions[room.currentIndex];
   if (!question) {
     finishGame(io, room);
@@ -44,6 +44,17 @@ function startQuestion(io, room) {
   room.phase = "question";
   room.questionStartedAt = Date.now();
   room.answers.clear();
+  try {
+    await query(
+      "UPDATE game_sessions SET status='active', current_question=$1, question_started_at=$2 WHERE id=$3",
+      [room.currentIndex, new Date(room.questionStartedAt).toISOString(), room.id]
+    );
+  } catch (error) {
+    console.error("Could not persist active question state:", error);
+    finishGame(io, room);
+    await query("UPDATE game_sessions SET status='finished', ended_at=NOW() WHERE id=$1", [room.id]).catch(() => {});
+    return;
+  }
   const payload = publicQuestion(question, room.currentIndex, room.questions.length);
   io.to(room.pin).emit("question-started", {
     ...payload,
@@ -57,6 +68,7 @@ async function revealResults(io, room) {
   if (room.phase !== "question") return;
   clearTimeout(room.timer);
   room.phase = "results";
+  await query("UPDATE game_sessions SET status='results' WHERE id=$1", [room.id]).catch((error) => console.error("Could not persist question results state:", error));
   const question = room.questions[room.currentIndex];
   const correctCount = [...room.answers.values()].filter((answer) => answer.isCorrect).length;
   io.to(room.pin).emit("question-results", {
@@ -108,19 +120,21 @@ export function registerGameSockets(io) {
         if (!pinReserved) {
           return callback({ ok: false, message: "Unable to allocate a game PIN right now. Please try again." });
         }
+        const hostReconnectToken = makeReconnectToken();
+        const hostReconnectTokenHash = hashReconnectToken(hostReconnectToken);
         const session = await query(
-          "INSERT INTO game_sessions (pin, quiz_id, host_socket_id) VALUES ($1,$2,$3) RETURNING id",
-          [pin, quizId, socket.id]
+          "INSERT INTO game_sessions (pin, quiz_id, host_socket_id, host_reconnect_token_hash) VALUES ($1,$2,$3,$4) RETURNING id",
+          [pin, quizId, socket.id, hostReconnectTokenHash]
         );
         const room = {
           id: session.rows[0].id, pin, quiz: quizResult.rows[0], questions: questionResult.rows,
-          hostId: socket.id, players: new Map(), phase: "lobby", currentIndex: 0,
-          answers: new Map(), timer: null
+          hostId: socket.id, hostReconnectTokenHash, players: new Map(), phase: "lobby", currentIndex: 0,
+          answers: new Map(), timer: null, questionStartedAt: null
         };
         rooms.set(pin, room);
         socket.join(pin);
         socket.data.hostPin = pin;
-        callback({ ok: true, pin, quiz: room.quiz, players: [] });
+        callback({ ok: true, pin, quiz: room.quiz, players: [], reconnectToken: hostReconnectToken });
       } catch (error) {
         console.error("host-create-game:", error);
         callback({ ok: false, message: "Unable to create the game right now." });
@@ -228,7 +242,7 @@ export function registerGameSockets(io) {
       try {
         await query("UPDATE game_sessions SET status='active' WHERE id=$1", [room.id]);
         callback({ ok: true });
-        startQuestion(io, room);
+        await startQuestion(io, room);
       } catch (error) {
         console.error("host-start-game:", error);
         callback({ ok: false, message: "Unable to start the game. Please try again." });
@@ -290,7 +304,7 @@ export function registerGameSockets(io) {
       if (!room || room.hostId !== socket.id || room.phase !== "results") return callback({ ok: false, message: "The next question is not ready." });
       room.currentIndex += 1;
       callback({ ok: true });
-      startQuestion(io, room);
+      startQuestion(io, room).catch((error) => console.error("Could not start next question:", error));
     });
 
     socket.on("host-end-game", async ({ pin } = {}, callback = () => {}) => {
