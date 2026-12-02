@@ -145,6 +145,17 @@ function App() {
     try { await request(`/api/quizzes/${quiz.id}`, { method: "PATCH", body: JSON.stringify({ is_published: !quiz.is_published }) }, token); await loadQuizzes(); }
     catch (error) { setMessage(error.message); }
   };
+  const renameQuiz = async (quiz) => {
+    const title = window.prompt("Edit quiz title", quiz.title);
+    if (!title?.trim() || title.trim() === quiz.title) return;
+    try { await request(`/api/quizzes/${quiz.id}`, { method: "PATCH", body: JSON.stringify({ title: title.trim() }) }, token); await loadQuizzes(); }
+    catch (error) { setMessage(error.message); }
+  };
+  const deleteQuiz = async (quiz) => {
+    if (!window.confirm(`Delete "${quiz.title}" and all its questions? This cannot be undone.`)) return;
+    try { await request(`/api/quizzes/${quiz.id}`, { method: "DELETE" }, token); await loadQuizzes(); }
+    catch (error) { setMessage(error.message); }
+  };
   const joinGame = () => {
     setBusy(true); setMessage("");
     socket.emit("player-join-game", { pin, nickname }, (result) => {
@@ -196,7 +207,7 @@ function App() {
       {view === "admin-login" && <section className="center-stage"><form className="surface-card auth-card" onSubmit={login}><div className="eyebrow">SIITA CONTROL ROOM</div><h2>Welcome back.</h2><p>Sign in to manage quizzes and questions.</p><label>ADMIN EMAIL<input type="email" required value={email} onChange={(e)=>setEmail(e.target.value)} placeholder="admin@siita.app"/></label><label>PASSWORD<input type="password" required value={password} onChange={(e)=>setPassword(e.target.value)} placeholder="Your password"/></label><button className="primary-button" disabled={busy}>{busy ? "Signing in…" : "Sign in →"}</button>{message && <p className="notice">{message}</p>}</form></section>}
 
       {view === "admin" && <section className="workspace"><div className="workspace-heading"><div><div className="eyebrow">ADMIN WORKSPACE</div><h2>Your quiz library.</h2><p>Create quizzes, add questions and publish when ready.</p></div><div className="inline-actions"><button className="secondary-button" onClick={loadHistory}>Game history</button><button className="secondary-button" onClick={signOut}>Sign out</button><button className="primary-button" onClick={createQuiz}>＋ New quiz</button></div></div>
-        {message && <p className="notice">{message}</p>}<div className="quiz-grid">{quizzes.map((quiz)=><article className="quiz-card" key={quiz.id}><div className="quiz-card-top"><span className="quiz-icon">✦</span><span className={quiz.is_published ? "status published":"status"}>{quiz.is_published ? "PUBLISHED":"DRAFT"}</span></div><h3>{quiz.title}</h3><p>{quiz.description || "A new Siita quiz ready for your questions."}</p><div className="quiz-meta">{quiz.question_count} questions · {quiz.category}</div><div className="quiz-actions"><button className="secondary-button" onClick={()=>openQuiz(quiz)}>Edit questions</button><button className="secondary-button" onClick={()=>togglePublish(quiz)}>{quiz.is_published ? "Unpublish":"Publish"}</button><button className="play-button" disabled={!quiz.is_published || !quiz.question_count} onClick={()=>hostGame(quiz)}>Host →</button></div></article>)}
+        {message && <p className="notice">{message}</p>}<div className="quiz-grid">{quizzes.map((quiz)=><article className="quiz-card" key={quiz.id}><div className="quiz-card-top"><span className="quiz-icon">✦</span><span className={quiz.is_published ? "status published":"status"}>{quiz.is_published ? "PUBLISHED":"DRAFT"}</span></div><h3>{quiz.title}</h3><p>{quiz.description || "A new Siita quiz ready for your questions."}</p><div className="quiz-meta">{quiz.question_count} questions · {quiz.category}</div><div className="quiz-actions"><button className="secondary-button" onClick={()=>openQuiz(quiz)}>Edit questions</button><button className="secondary-button" onClick={()=>renameQuiz(quiz)}>Rename</button><button className="secondary-button" onClick={()=>togglePublish(quiz)}>{quiz.is_published ? "Unpublish":"Publish"}</button><button className="secondary-button" onClick={()=>deleteQuiz(quiz)}>Delete</button><button className="play-button" disabled={!quiz.is_published || !quiz.question_count} onClick={()=>hostGame(quiz)}>Host →</button></div></article>)}
         {!quizzes.length && <div className="empty-state"><span>✦</span><h3>Your first quiz starts here.</h3><p>Create a quiz, add a few questions and publish it to host a live game.</p><button className="primary-button" onClick={createQuiz}>Create your first quiz</button></div>}</div>
       </section>}
 
