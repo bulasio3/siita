@@ -1,0 +1,104 @@
+import pg from "pg";
+
+const { Pool } = pg;
+
+export const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_URL?.includes("render.com") || process.env.PGSSL === "true"
+    ? { rejectUnauthorized: false }
+    : undefined
+});
+
+export async function query(text, params = []) {
+  return pool.query(text, params);
+}
+
+export async function initialiseDatabase() {
+  if (!process.env.DATABASE_URL) {
+    console.warn("DATABASE_URL is not set. Database-backed routes will be unavailable until PostgreSQL is configured.");
+    return;
+  }
+
+  await query(`
+    CREATE TABLE IF NOT EXISTS admins (
+      id BIGSERIAL PRIMARY KEY,
+      email VARCHAR(255) UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS quizzes (
+      id BIGSERIAL PRIMARY KEY,
+      title VARCHAR(180) NOT NULL,
+      description TEXT DEFAULT '',
+      category VARCHAR(80) DEFAULT 'General',
+      is_published BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS questions (
+      id BIGSERIAL PRIMARY KEY,
+      quiz_id BIGINT NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+      question_text TEXT NOT NULL,
+      option_a TEXT NOT NULL,
+      option_b TEXT NOT NULL,
+      option_c TEXT NOT NULL,
+      option_d TEXT NOT NULL,
+      correct_option CHAR(1) NOT NULL CHECK (correct_option IN ('A','B','C','D')),
+      time_limit INTEGER NOT NULL DEFAULT 15 CHECK (time_limit BETWEEN 5 AND 60),
+      points INTEGER NOT NULL DEFAULT 1000 CHECK (points BETWEEN 100 AND 5000),
+      position INTEGER NOT NULL DEFAULT 1,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS game_sessions (
+      id BIGSERIAL PRIMARY KEY,
+      pin CHAR(6) UNIQUE NOT NULL,
+      quiz_id BIGINT NOT NULL REFERENCES quizzes(id),
+      host_socket_id TEXT,
+      status VARCHAR(20) NOT NULL DEFAULT 'lobby',
+      current_question INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      ended_at TIMESTAMPTZ
+    );
+
+    CREATE TABLE IF NOT EXISTS game_players (
+      id BIGSERIAL PRIMARY KEY,
+      session_id BIGINT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE,
+      nickname VARCHAR(24) NOT NULL,
+      socket_id TEXT,
+      score INTEGER NOT NULL DEFAULT 0,
+      joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(session_id, nickname)
+    );
+
+    CREATE TABLE IF NOT EXISTS answers (
+      id BIGSERIAL PRIMARY KEY,
+      session_id BIGINT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE,
+      player_id BIGINT NOT NULL REFERENCES game_players(id) ON DELETE CASCADE,
+      question_id BIGINT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+      selected_option CHAR(1),
+      is_correct BOOLEAN NOT NULL DEFAULT FALSE,
+      response_time_ms INTEGER,
+      points_awarded INTEGER NOT NULL DEFAULT 0,
+      answered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(player_id, question_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_questions_quiz_position ON questions(quiz_id, position);
+    CREATE INDEX IF NOT EXISTS idx_sessions_pin ON game_sessions(pin);
+    CREATE INDEX IF NOT EXISTS idx_players_session ON game_players(session_id);
+    CREATE INDEX IF NOT EXISTS idx_answers_session ON answers(session_id);
+  `);
+
+  if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
+    const bcrypt = await import("bcryptjs");
+    const passwordHash = await bcrypt.default.hash(process.env.ADMIN_PASSWORD, 12);
+    await query(
+      `INSERT INTO admins (email, password_hash) VALUES ($1, $2)
+       ON CONFLICT (email) DO NOTHING`,
+      [process.env.ADMIN_EMAIL.toLowerCase(), passwordHash]
+    );
+  }
+}
