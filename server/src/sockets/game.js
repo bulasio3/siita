@@ -32,7 +32,11 @@ function publicQuestion(question, index, total) {
 
 function startQuestion(io, room) {
   const question = room.questions[room.currentIndex];
-  if (!question) return finishGame(io, room);
+  if (!question) {
+    finishGame(io, room);
+    query("UPDATE game_sessions SET status='finished', ended_at=NOW() WHERE id=$1", [room.id]).catch((error) => console.error("Could not close game session:", error));
+    return;
+  }
   room.phase = "question";
   room.questionStartedAt = Date.now();
   room.answers.clear();
