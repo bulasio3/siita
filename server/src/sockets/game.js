@@ -1,4 +1,4 @@
-import { query } from "../db.js";
+import { query, pool } from "../db.js";
 import { calculateScore } from "../game/scoring.js";
 
 const rooms = new Map();
@@ -167,23 +167,30 @@ export function registerGameSockets(io) {
         timeLimitSeconds: question.time_limit,
         maxPoints: question.points
       });
-      player.score += pointsAwarded;
-      room.answers.set(socket.id, { selected, isCorrect, pointsAwarded });
+      const client = await pool.connect();
       try {
-        await query(
+        await client.query("BEGIN");
+        await client.query(
           `INSERT INTO answers (session_id, player_id, question_id, selected_option, is_correct, response_time_ms, points_awarded)
            VALUES ($1,$2,$3,$4,$5,$6,$7)`,
           [room.id, player.id, question.id, selected, isCorrect, elapsed, pointsAwarded]
         );
-        await query("UPDATE game_players SET score=$1 WHERE id=$2", [player.score, player.id]);
+        const updated = await client.query(
+          "UPDATE game_players SET score=score+$1 WHERE id=$2 RETURNING score",
+          [pointsAwarded, player.id]
+        );
+        await client.query("COMMIT");
+        player.score = Number(updated.rows[0].score);
+        room.answers.set(socket.id, { selected, isCorrect, pointsAwarded });
         callback({ ok: true, correct: isCorrect, points: pointsAwarded });
         socket.emit("answer-locked", { correct: isCorrect, points: pointsAwarded });
         if (room.answers.size === room.players.size) revealResults(io, room);
       } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
         console.error("player-submit-answer:", error);
-        room.answers.delete(socket.id);
-        player.score -= pointsAwarded;
         callback({ ok: false, message: "Your answer could not be saved. Please try again." });
+      } finally {
+        client.release();
       }
     });
 
