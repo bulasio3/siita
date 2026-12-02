@@ -59,7 +59,7 @@ httpServer.listen(port, () => console.log(`Siita API listening on port ${port}`)
 
 const shutdown = (signal) => {
   console.log(`${signal} received. Closing Siita server...`);
-  httpServer.close(async () => {
+  io.close(async () => {
     await pool.end();
     process.exit(0);
   });
