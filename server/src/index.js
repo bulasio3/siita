@@ -11,6 +11,9 @@ import historyRoutes from "./routes/history.js";
 import { registerGameSockets, restoreActiveGames } from "./sockets/game.js";
 
 const app = express();
+// Render terminates public traffic at one trusted reverse-proxy hop. Trusting
+// that hop lets rate limiting and request logging use the real client IP.
+app.set("trust proxy", 1);
 const httpServer = createServer(app);
 const port = Number(process.env.PORT) || 5000;
 const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173").split(",").map((value) => value.trim());
