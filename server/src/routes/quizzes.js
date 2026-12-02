@@ -6,6 +6,19 @@ import { requireAdmin } from "../middleware/auth.js";
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
+const handleQuestionFile = (req, res, next) => upload.single("file")(req, res, (error) => {
+  if (!error) return next();
+  if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
+    return res.status(413).json({ message: "The import file must be 2 MB or smaller." });
+  }
+  return res.status(400).json({ message: "The upload could not be processed. Choose a valid CSV or Excel file." });
+});
+const parsePublished = (value) => {
+  if (typeof value === "boolean") return value;
+  if (value === "true" || value === "1" || value === 1) return true;
+  if (value === "false" || value === "0" || value === 0) return false;
+  return null;
+};
 
 router.get("/public", async (_req, res, next) => {
   try {
@@ -41,6 +54,8 @@ router.post("/", async (req, res, next) => {
     const description = String(req.body.description || "").trim();
     const category = String(req.body.category || "General").trim();
     if (!title || title.length > 180) return res.status(400).json({ message: "A title of up to 180 characters is required." });
+    if (description.length > 2000) return res.status(400).json({ message: "Description must be 2,000 characters or fewer." });
+    if (!category || category.length > 80) return res.status(400).json({ message: "Category must be between 1 and 80 characters." });
     const result = await query(
       "INSERT INTO quizzes (title, description, category) VALUES ($1, $2, $3) RETURNING *",
       [title, description, category]
@@ -69,8 +84,11 @@ router.patch("/:id", async (req, res, next) => {
     const title = req.body.title === undefined ? old.title : String(req.body.title).trim();
     const description = req.body.description === undefined ? old.description : String(req.body.description).trim();
     const category = req.body.category === undefined ? old.category : String(req.body.category).trim();
-    const isPublished = req.body.is_published === undefined ? old.is_published : Boolean(req.body.is_published);
+    const isPublished = req.body.is_published === undefined ? old.is_published : parsePublished(req.body.is_published);
     if (!title || title.length > 180) return res.status(400).json({ message: "A title of up to 180 characters is required." });
+    if (description.length > 2000) return res.status(400).json({ message: "Description must be 2,000 characters or fewer." });
+    if (!category || category.length > 80) return res.status(400).json({ message: "Category must be between 1 and 80 characters." });
+    if (isPublished === null) return res.status(400).json({ message: "Publication status must be true or false." });
     const result = await query(
       "UPDATE quizzes SET title=$1, description=$2, category=$3, is_published=$4, updated_at=NOW() WHERE id=$5 RETURNING *",
       [title, description, category, isPublished, req.params.id]
@@ -117,9 +135,11 @@ router.post("/:id/questions", async (req, res, next) => {
 });
 
 
-router.post("/:id/import", upload.single("file"), async (req, res, next) => {
+router.post("/:id/import", handleQuestionFile, async (req, res, next) => {
   try {
     if (!req.file) return res.status(400).json({ message: "Choose a CSV or Excel file to import." });
+    const extension = req.file.originalname.toLowerCase().split(".").pop();
+    if (!["csv", "xlsx"].includes(extension)) return res.status(400).json({ message: "Only CSV and .xlsx Excel files are supported." });
     const quiz = await query("SELECT id FROM quizzes WHERE id=$1", [req.params.id]);
     if (!quiz.rows[0]) return res.status(404).json({ message: "Quiz not found." });
     const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
