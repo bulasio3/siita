@@ -133,6 +133,20 @@ router.post("/:id/import", upload.single("file"), async (req, res, next) => {
       ["A","B","C","D"].includes(String(row.correct_option || row.correct_answer || "").trim().toUpperCase())
     );
     if (!valid.length) return res.status(400).json({ message: "No valid questions found. Use the documented column names." });
+    if (req.query.preview === "true") {
+      return res.json({
+        valid_count: valid.length,
+        skipped_count: rows.length - valid.length,
+        preview: valid.slice(0, 5).map((row) => ({
+          question_text: row.question_text || row.question,
+          option_a: row.option_a || row.a,
+          option_b: row.option_b || row.b,
+          option_c: row.option_c || row.c,
+          option_d: row.option_d || row.d,
+          correct_option: String(row.correct_option || row.correct_answer).trim().toUpperCase()
+        }))
+      });
+    }
     const positionResult = await query("SELECT COALESCE(MAX(position),0) AS max_position FROM questions WHERE quiz_id=$1", [req.params.id]);
     let position = Number(positionResult.rows[0].max_position);
     const client = await pool.connect();
