@@ -108,6 +108,7 @@ export function registerGameSockets(io) {
       const room = rooms.get(pin);
       if (!/^\d{6}$/.test(pin) || !room || room.phase !== "lobby") return callback({ ok: false, message: "Game PIN not found or the game has already started." });
       if (nickname.length < 2) return callback({ ok: false, message: "Choose a nickname with at least 2 characters." });
+      if (room.players.size >= 100) return callback({ ok: false, message: "This room has reached its 100-player limit." });
       if ([...room.players.values()].some((player) => player.nickname.toLowerCase() === nickname.toLowerCase())) {
         return callback({ ok: false, message: "That nickname is already taken in this room." });
       }
@@ -144,6 +145,10 @@ export function registerGameSockets(io) {
       const selected = String(option || "").toUpperCase();
       if (!["A", "B", "C", "D"].includes(selected)) return callback({ ok: false, message: "Choose one of the four answers." });
       const elapsed = Math.max(0, Date.now() - room.questionStartedAt);
+      if (elapsed >= question.time_limit * 1000) {
+        revealResults(io, room);
+        return callback({ ok: false, message: "Time is up. Your answer was not accepted." });
+      }
       const isCorrect = selected === question.correct_option;
       const pointsAwarded = isCorrect
         ? Math.max(500, Math.round(question.points - (elapsed / (question.time_limit * 1000)) * (question.points / 2)))
