@@ -17,6 +17,28 @@ function sendLobby(io, pin, room) {
   io.to(pin).emit("lobby-updated", { pin, players: publicPlayers(room) });
 }
 
+function sendHostState(socket, room) {
+  if (room.phase === "lobby") {
+    socket.emit("lobby-updated", { pin: room.pin, players: publicPlayers(room) });
+  } else if (room.phase === "question") {
+    const question = room.questions[room.currentIndex];
+    socket.emit("question-started", {
+      ...publicQuestion(question, room.currentIndex, room.questions.length),
+      ends_at: room.questionStartedAt + question.time_limit * 1000
+    });
+  } else if (room.phase === "results") {
+    const question = room.questions[room.currentIndex];
+    socket.emit("question-results", {
+      correct_option: question.correct_option,
+      correct_count: [...room.answers.values()].filter((answer) => answer.isCorrect).length,
+      player_count: room.players.size,
+      leaderboard: publicPlayers(room)
+    });
+  } else if (room.phase === "podium") {
+    socket.emit("game-finished", { leaderboard: publicPlayers(room) });
+  }
+}
+
 function publicQuestion(question, index, total) {
   return {
     id: question.id,
@@ -138,6 +160,40 @@ export function registerGameSockets(io) {
       } catch (error) {
         console.error("host-create-game:", error);
         callback({ ok: false, message: "Unable to create the game right now." });
+      }
+    });
+
+    socket.on("host-reconnect", async ({ pin: rawPin, reconnectToken } = {}, callback = () => {}) => {
+      const pin = String(rawPin || "").trim();
+      if (!/^\\d{6}$/.test(pin) || typeof reconnectToken !== "string" || reconnectToken.length !== 64) {
+        return callback({ ok: false, message: "Your saved host session is invalid." });
+      }
+      try {
+        const saved = await query(
+          "SELECT id, host_reconnect_token_hash FROM game_sessions WHERE pin=$1",
+          [pin]
+        );
+        const session = saved.rows[0];
+        const room = rooms.get(pin);
+        if (!session || !room || session.host_reconnect_token_hash !== hashReconnectToken(reconnectToken)) {
+          return callback({ ok: false, message: "This host session could not be restored." });
+        }
+        room.hostId = socket.id;
+        socket.data.hostPin = pin;
+        socket.join(pin);
+        await query("UPDATE game_sessions SET host_socket_id=$1 WHERE id=$2", [socket.id, room.id]);
+        callback({ ok: true, pin, quiz: room.quiz, phase: room.phase });
+        if (room.phase === "question") {
+          const question = room.questions[room.currentIndex];
+          if (Date.now() >= room.questionStartedAt + question.time_limit * 1000) {
+            await revealResults(io, room);
+            return;
+          }
+        }
+        sendHostState(socket, room);
+      } catch (error) {
+        console.error("host-reconnect:", error);
+        callback({ ok: false, message: "Unable to restore the host session. Please try again." });
       }
     });
 
@@ -323,18 +379,10 @@ export function registerGameSockets(io) {
     socket.on("disconnect", async () => {
       const hostPin = socket.data.hostPin;
       const hostedRoom = rooms.get(hostPin);
-      if (hostedRoom && hostedRoom.hostId === socket.id && hostedRoom.phase !== "podium") {
-        clearTimeout(hostedRoom.timer);
-        hostedRoom.phase = "podium";
-        try {
-          await query(
-            "UPDATE game_sessions SET status='finished', ended_at=NOW() WHERE id=$1 AND status <> 'finished'",
-            [hostedRoom.id]
-          );
-        } catch (error) {
-          console.error("Could not close game after host disconnect:", error);
-        }
-        finishGame(io, hostedRoom);
+      if (hostedRoom && hostedRoom.hostId === socket.id) {
+        hostedRoom.hostId = null;
+        await query("UPDATE game_sessions SET host_socket_id=NULL WHERE id=$1", [hostedRoom.id])
+          .catch((error) => console.error("Could not mark host as disconnected:", error));
       }
 
       const pin = socket.data.playerPin;
