@@ -81,8 +81,11 @@ router.patch("/:id", async (req, res, next) => {
 
 router.delete("/:id", async (req, res, next) => {
   try {
-    const result = await query("DELETE FROM quizzes WHERE id = $1 RETURNING id", [req.params.id]);
-    if (!result.rowCount) return res.status(404).json({ message: "Quiz not found." });
+    const existing = await query("SELECT id FROM quizzes WHERE id=$1", [req.params.id]);
+    if (!existing.rows[0]) return res.status(404).json({ message: "Quiz not found." });
+    const sessions = await query("SELECT COUNT(*)::int AS total FROM game_sessions WHERE quiz_id=$1", [req.params.id]);
+    if (sessions.rows[0].total > 0) return res.status(409).json({ message: "This quiz has game history and cannot be deleted. Unpublish it instead." });
+    await query("DELETE FROM quizzes WHERE id=$1", [req.params.id]);
     res.json({ message: "Quiz deleted." });
   } catch (error) { next(error); }
 });
