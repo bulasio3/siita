@@ -174,7 +174,7 @@ function App() {
   const openQuiz = async (quiz) => {
     try {
       const data = await request(`/api/quizzes/${quiz.id}`, {}, token);
-      setActiveQuiz(data.quiz); setQuestions(data.questions || []); setView("quiz-editor");
+      setActiveQuiz(data.quiz); setQuestions(data.questions || []); setQuestionForm(blankQuestion); setEditingQuestionId(null); setView("quiz-editor");
     } catch (error) { setMessage(error.message); }
   };
   const saveQuestion = async (event) => {
