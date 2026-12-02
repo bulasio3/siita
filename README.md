@@ -34,7 +34,7 @@ Siita is a browser-based quiz game for live groups. A host selects a published q
 - Database: PostgreSQL
 - Authentication: bcryptjs + JSON Web Tokens, with sign-in rate limiting
 - Security: Helmet HTTP headers and bounded Socket.IO message sizes
-- Bulk import: SheetJS (CSV, XLSX and XLS)
+- Bulk import: SheetJS (CSV and XLSX)
 
 ## Repository layout
 
@@ -48,7 +48,7 @@ siita/
 
 ## Question import format
 
-Use the sample file at `docs/question-import-template.csv`. The first worksheet (or CSV header row) must contain:
+Use the sample file at `docs/question-import-template.csv`. Upload a `.csv` or `.xlsx` file. The first worksheet (or CSV header row) must contain:
 
 - `question_text`
 - `option_a`, `option_b`, `option_c`, `option_d`
