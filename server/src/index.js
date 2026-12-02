@@ -6,6 +6,7 @@ import { Server } from "socket.io";
 import { initialiseDatabase } from "./db.js";
 import authRoutes from "./routes/auth.js";
 import quizRoutes from "./routes/quizzes.js";
+import { registerGameSockets } from "./sockets/game.js";
 
 const app = express();
 const httpServer = createServer(app);
