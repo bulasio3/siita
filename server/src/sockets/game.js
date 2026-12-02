@@ -216,11 +216,36 @@ export function registerGameSockets(io) {
       }
     });
 
-    socket.on("disconnect", () => {
+    socket.on("disconnect", async () => {
+      const hostPin = socket.data.hostPin;
+      const hostedRoom = rooms.get(hostPin);
+      if (hostedRoom && hostedRoom.hostId === socket.id && hostedRoom.phase !== "podium") {
+        clearTimeout(hostedRoom.timer);
+        hostedRoom.phase = "podium";
+        try {
+          await query(
+            "UPDATE game_sessions SET status='finished', ended_at=NOW() WHERE id=$1 AND status <> 'finished'",
+            [hostedRoom.id]
+          );
+        } catch (error) {
+          console.error("Could not close game after host disconnect:", error);
+        }
+        finishGame(io, hostedRoom);
+      }
+
       const pin = socket.data.playerPin;
       const room = rooms.get(pin);
       if (room?.players.has(socket.id) && room.phase === "lobby") {
+        const player = room.players.get(socket.id);
         room.players.delete(socket.id);
+        try {
+          await query(
+            "DELETE FROM game_players WHERE id=$1 AND session_id=$2",
+            [player.id, room.id]
+          );
+        } catch (error) {
+          console.error("Could not remove disconnected lobby player:", error);
+        }
         sendLobby(io, pin, room);
       }
     });
