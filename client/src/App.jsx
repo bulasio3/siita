@@ -27,7 +27,8 @@ function App() {
   const [token, setToken] = useState(() => localStorage.getItem("siita_admin_token") || "");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [quizzes, setQuizzes] = useState([]);\n  const [sessions, setSessions] = useState([]);
+  const [quizzes, setQuizzes] = useState([]);
+  const [sessions, setSessions] = useState([]);
   const [activeQuiz, setActiveQuiz] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [questionForm, setQuestionForm] = useState(blankQuestion);
@@ -81,6 +82,26 @@ function App() {
   const loadQuizzes = async () => {
     const data = await request("/api/quizzes", {}, token);
     setQuizzes(data.quizzes || []);
+  };
+  const loadHistory = async () => {
+    const data = await request("/api/history", {}, token);
+    setSessions(data.sessions || []);
+    setView("history");
+  };
+  const importQuestions = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const form = new FormData();
+    form.append("file", file);
+    setBusy(true);
+    setMessage("");
+    try {
+      const data = await request(`/api/quizzes/${activeQuiz.id}/import`, { method: "POST", body: form }, token);
+      const refreshed = await request(`/api/quizzes/${activeQuiz.id}`, {}, token);
+      setQuestions(refreshed.questions || []);
+      setMessage(data.message + (data.skipped ? ` ${data.skipped} invalid rows skipped.` : ""));
+    } catch (error) { setMessage(error.message); }
+    finally { setBusy(false); event.target.value = ""; }
   };
   const openAdmin = async () => {
     setMessage(""); setBusy(true);
