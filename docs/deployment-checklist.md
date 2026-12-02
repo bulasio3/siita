@@ -1,0 +1,40 @@
+# Siita deployment checklist
+
+Deployment will be done after the application build and review.
+
+## 1. PostgreSQL database
+- Create a managed PostgreSQL database.
+- Copy its connection string into the backend environment as `DATABASE_URL`.
+- If the provider requires SSL, set `PGSSL=true`.
+- The backend creates the required tables on startup.
+
+## 2. Backend on Render
+- Connect the `bulasio3/siita` GitHub repository to a new Render Web Service.
+- Root Directory: `server`
+- Runtime: Node
+- Build Command: `npm install`
+- Start Command: `npm start`
+- Add `DATABASE_URL`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `CLIENT_URL` as environment variables.
+- Use a long random `JWT_SECRET` (at least 32 characters).
+- Set `CLIENT_URL` to the final Vercel frontend origin.
+
+## 3. Frontend on Vercel
+- Import the same GitHub repository into Vercel.
+- Root Directory: `client`
+- Framework preset: Vite
+- Build Command: `npm run build`
+- Output Directory: `dist`
+- Add `VITE_API_URL` with the public Render backend URL.
+
+## 4. Connect and smoke-test
+- Update Render's `CLIENT_URL` to the Vercel URL and redeploy the backend.
+- Check `/api/health` on the Render URL.
+- Sign in to the admin workspace and create a test quiz.
+- Publish it, host a game, join from another browser/device and complete a short test round.
+- Confirm the game appears in admin game history.
+
+## Security reminders
+- Never commit real environment files or passwords.
+- Use a unique administrator password.
+- Keep `.env` files out of GitHub.
+- Rotate secrets immediately if they are ever exposed.
