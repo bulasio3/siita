@@ -194,16 +194,14 @@ export function registerGameSockets(io) {
           const question = room.questions[room.currentIndex];
           const endsAt = room.questionStartedAt + question.time_limit * 1000;
           if (Date.now() >= endsAt) {
+            // revealResults broadcasts to the entire room, including this reconnecting socket.
             await revealResults(io, room);
-            socket.emit("question-results", {
-              correct_option: question.correct_option,
-              correct_count: [...room.answers.values()].filter((answer) => answer.isCorrect).length,
-              player_count: room.players.size,
-              leaderboard: publicPlayers(room)
-            });
           } else {
             socket.emit("question-started", { ...publicQuestion(question, room.currentIndex, room.questions.length), ends_at: endsAt });
-            if (room.answers.has(socket.id)) socket.emit("answer-locked", room.answers.get(socket.id));
+            if (room.answers.has(socket.id)) {
+              const savedAnswer = room.answers.get(socket.id);
+              socket.emit("answer-locked", { correct: savedAnswer.isCorrect, points: savedAnswer.pointsAwarded });
+            }
           }
         } else if (room.phase === "results") {
           const question = room.questions[room.currentIndex];
