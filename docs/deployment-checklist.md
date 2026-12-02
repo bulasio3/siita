@@ -37,6 +37,11 @@ Deployment will be done after the application build and review.
 - Test reconnecting during the results screen and final podium.
 - Test that a host disconnect ends the session and displays the final leaderboard.
 - Confirm that reconnecting after the room's 10-minute retention period is rejected safely.
+- Start a game, restart the backend process, and confirm the same PIN and room are restored.
+- Verify that the active question resumes with the original end time rather than a fresh timer.
+- Verify that answers and player scores submitted before restart are restored from PostgreSQL.
+- Confirm the host can reclaim the room using the saved host session token and continue to the next question.
+- Confirm a recently completed podium remains available for the rest of its 10-minute retention window after restart.
 - Confirm the game appears in admin game history.
 
 ## Security reminders
