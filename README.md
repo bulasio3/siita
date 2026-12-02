@@ -29,7 +29,8 @@ Siita is a browser-based quiz game for live groups. A host selects a published q
 - Backend: Node.js + Express
 - Real-time: Socket.IO
 - Database: PostgreSQL
-- Authentication: bcryptjs + JSON Web Tokens
+- Authentication: bcryptjs + JSON Web Tokens, with sign-in rate limiting
+- Security: Helmet HTTP headers and bounded Socket.IO message sizes
 - Bulk import: SheetJS (CSV, XLSX and XLS)
 
 ## Repository layout
