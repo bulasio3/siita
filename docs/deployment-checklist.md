@@ -35,7 +35,8 @@ Deployment will be done after the application build and review.
 - Disconnect a player during a question and verify that reconnecting restores their current question, remaining timer and saved score.
 - Disconnect after submitting an answer and verify that the answer remains locked after reconnecting.
 - Test reconnecting during the results screen and final podium.
-- Test that a host disconnect ends the session and displays the final leaderboard.
+- Disconnect the host during the lobby and during an active game; confirm the session remains available and the host can reclaim it with the saved host session token.
+- Confirm that a host can explicitly end a game and that the final leaderboard is displayed.
 - Confirm that reconnecting after the room's 10-minute retention period is rejected safely.
 - Start a game, restart the backend process, and confirm the same PIN and room are restored.
 - Verify that the active question resumes with the original end time rather than a fresh timer.
