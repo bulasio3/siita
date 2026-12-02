@@ -8,7 +8,7 @@ import { initialiseDatabase, query, pool } from "./db.js";
 import authRoutes from "./routes/auth.js";
 import quizRoutes from "./routes/quizzes.js";
 import historyRoutes from "./routes/history.js";
-import { registerGameSockets } from "./sockets/game.js";
+import { registerGameSockets, restoreActiveGames } from "./sockets/game.js";
 
 const app = express();
 const httpServer = createServer(app);
@@ -46,8 +46,9 @@ registerGameSockets(io);
 
 try {
   await initialiseDatabase();
+  await restoreActiveGames(io);
 } catch (error) {
-  console.error("Database initialisation failed:", error.message);
+  console.error("Database initialisation or game recovery failed:", error.message);
   process.exit(1);
 }
 
