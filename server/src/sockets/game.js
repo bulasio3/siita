@@ -238,6 +238,8 @@ export function registerGameSockets(io) {
       const room = rooms.get(pin);
       if (!room || room.phase === "closed") return callback({ ok: false, message: "This game is no longer available to reconnect." });
       try {
+        // Let an in-flight answer finish before moving its socket-keyed answer state.
+        await Promise.all([...(room.pendingAnswerWrites || [])]);
         const saved = await query(
           "SELECT id, nickname, score FROM game_players WHERE session_id=$1 AND reconnect_token_hash=$2",
           [room.id, hashReconnectToken(reconnectToken)]
