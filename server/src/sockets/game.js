@@ -165,7 +165,7 @@ export function registerGameSockets(io) {
 
     socket.on("host-reconnect", async ({ pin: rawPin, reconnectToken } = {}, callback = () => {}) => {
       const pin = String(rawPin || "").trim();
-      if (!/^\\d{6}$/.test(pin) || typeof reconnectToken !== "string" || reconnectToken.length !== 64) {
+      if (!/^\d{6}$/.test(pin) || typeof reconnectToken !== "string" || reconnectToken.length !== 64) {
         return callback({ ok: false, message: "Your saved host session is invalid." });
       }
       try {
@@ -399,10 +399,11 @@ export function registerGameSockets(io) {
 export async function restoreActiveGames(io) {
   const sessions = await query(
     `SELECT s.id, s.pin, s.quiz_id, s.status, s.current_question, s.question_started_at,
-            s.host_reconnect_token_hash, q.title AS quiz_title
+            s.host_reconnect_token_hash, s.ended_at, q.title AS quiz_title
      FROM game_sessions s
      JOIN quizzes q ON q.id=s.quiz_id
      WHERE s.status IN ('lobby','active','results')
+        OR (s.status='finished' AND s.ended_at > NOW() - INTERVAL '10 minutes')
      ORDER BY s.created_at ASC`
   );
 
@@ -442,7 +443,7 @@ export async function restoreActiveGames(io) {
         hostId: null,
         hostReconnectTokenHash: session.host_reconnect_token_hash,
         players,
-        phase: session.status === "active" ? "question" : session.status === "results" ? "results" : "lobby",
+        phase: session.status === "active" ? "question" : session.status === "results" ? "results" : session.status === "finished" ? "podium" : "lobby",
         currentIndex,
         answers: new Map(),
         timer: null,
@@ -450,25 +451,24 @@ export async function restoreActiveGames(io) {
         questionStartedAt: session.question_started_at ? new Date(session.question_started_at).getTime() : null
       };
 
-      if (room.phase === "question") {
-        if (!Number.isFinite(room.questionStartedAt)) {
-          room.phase = "results";
-          await query("UPDATE game_sessions SET status='results' WHERE id=$1", [room.id]);
-        } else {
-          const question = room.questions[room.currentIndex];
-          const answerRows = await query(
-            "SELECT a.player_id, a.selected_option, a.is_correct, a.points_awarded FROM answers a WHERE a.session_id=$1 AND a.question_id=$2",
-            [room.id, question.id]
-          );
-          for (const answer of answerRows.rows) {
-            const playerEntry = [...room.players.entries()].find(([, player]) => String(player.id) === String(answer.player_id));
-            if (playerEntry) {
-              room.answers.set(playerEntry[0], {
-                selected: answer.selected_option,
-                isCorrect: answer.is_correct,
-                pointsAwarded: Number(answer.points_awarded)
-              });
-            }
+      if (room.phase === "question" && !Number.isFinite(room.questionStartedAt)) {
+        room.phase = "results";
+        await query("UPDATE game_sessions SET status='results' WHERE id=$1", [room.id]);
+      }
+      if (["question", "results"].includes(room.phase)) {
+        const question = room.questions[room.currentIndex];
+        const answerRows = await query(
+          "SELECT a.player_id, a.selected_option, a.is_correct, a.points_awarded FROM answers a WHERE a.session_id=$1 AND a.question_id=$2",
+          [room.id, question.id]
+        );
+        for (const answer of answerRows.rows) {
+          const playerEntry = [...room.players.entries()].find(([, player]) => String(player.id) === String(answer.player_id));
+          if (playerEntry) {
+            room.answers.set(playerEntry[0], {
+              selected: answer.selected_option,
+              isCorrect: answer.is_correct,
+              pointsAwarded: Number(answer.points_awarded)
+            });
           }
         }
       }
@@ -482,6 +482,13 @@ export async function restoreActiveGames(io) {
         } else {
           room.timer = setTimeout(() => revealResults(io, room), remainingMs);
         }
+      } else if (room.phase === "podium") {
+        const remainingMs = Math.max(0, new Date(session.ended_at).getTime() + 10 * 60 * 1000 - Date.now());
+        room.cleanupTimer = setTimeout(() => {
+          io.in(room.pin).socketsLeave(room.pin);
+          rooms.delete(room.pin);
+        }, remainingMs);
+        room.cleanupTimer.unref?.();
       }
     } catch (error) {
       console.error(`Could not restore game session ${session.id}:`, error);
