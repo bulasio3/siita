@@ -74,7 +74,7 @@ function App() {
         }
       }
 
-      const savedHostSession = localStorage.getItem("siita_host_session");
+      const savedHostSession = savedPlayerSession ? null : localStorage.getItem("siita_host_session");
       if (savedHostSession) {
         try {
           const session = JSON.parse(savedHostSession);
