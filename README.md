@@ -10,6 +10,7 @@ Siita is a browser-based quiz game for live groups. A host selects a published q
 - One answer per question
 - Instant answer feedback and live leaderboard
 - Final podium and rankings
+- Clear connection feedback if the game server becomes unreachable
 
 ### Host experience
 - Create a room from a published quiz
