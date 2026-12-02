@@ -1,4 +1,5 @@
 import pg from "pg";
+import bcrypt from "bcryptjs";
 
 const { Pool } = pg;
 
@@ -93,8 +94,7 @@ export async function initialiseDatabase() {
   `);
 
   if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
-    const bcrypt = await import("bcryptjs");
-    const passwordHash = await bcrypt.default.hash(process.env.ADMIN_PASSWORD, 12);
+    const passwordHash = await bcrypt.hash(process.env.ADMIN_PASSWORD, 12);
     await query(
       `INSERT INTO admins (email, password_hash) VALUES ($1, $2)
        ON CONFLICT (email) DO NOTHING`,
