@@ -90,6 +90,9 @@ async function startQuestion(io, room) {
 async function revealResults(io, room) {
   if (room.phase !== "question") return;
   clearTimeout(room.timer);
+  // Stop accepting new answers, then let any answer already being saved finish.
+  room.phase = "revealing";
+  await Promise.all([...room.pendingAnswerWrites]);
   room.phase = "results";
   await query("UPDATE game_sessions SET status='results' WHERE id=$1", [room.id]).catch((error) => console.error("Could not persist question results state:", error));
   const question = room.questions[room.currentIndex];
@@ -152,7 +155,7 @@ export function registerGameSockets(io) {
         const room = {
           id: session.rows[0].id, pin, quiz: quizResult.rows[0], questions: questionResult.rows,
           hostId: socket.id, hostReconnectTokenHash, players: new Map(), phase: "lobby", currentIndex: 0,
-          answers: new Map(), timer: null, questionStartedAt: null
+          answers: new Map(), pendingAnswerWrites: new Set(), timer: null, questionStartedAt: null
         };
         rooms.set(pin, room);
         socket.join(pin);
@@ -329,6 +332,9 @@ export function registerGameSockets(io) {
         maxPoints: question.points
       });
       let client;
+      let finishPendingWrite;
+      const pendingWrite = new Promise((resolve) => { finishPendingWrite = resolve; });
+      room.pendingAnswerWrites.add(pendingWrite);
       try {
         client = await pool.connect();
         await client.query("BEGIN");
@@ -353,6 +359,8 @@ export function registerGameSockets(io) {
         callback({ ok: false, message: "Your answer could not be saved. Please try again." });
       } finally {
         client?.release();
+        room.pendingAnswerWrites.delete(pendingWrite);
+        finishPendingWrite();
       }
     });
 
@@ -452,6 +460,7 @@ export async function restoreActiveGames(io) {
         phase: session.status === "active" ? "question" : session.status === "results" ? "results" : session.status === "finished" ? "podium" : "lobby",
         currentIndex,
         answers: new Map(),
+        pendingAnswerWrites: new Set(),
         timer: null,
         cleanupTimer: null,
         questionStartedAt: session.question_started_at ? new Date(session.question_started_at).getTime() : null
