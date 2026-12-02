@@ -28,7 +28,7 @@ Deployment will be done after the application build and review.
 
 ## 4. Connect and smoke-test
 - Update Render's `CLIENT_URL` to the Vercel URL and redeploy the backend.
-- Check `/api/health` on the Render URL.
+- Check `/api/health` on the Render URL; it should report both `status: ok` and `database: connected`.
 - Sign in to the admin workspace and create a test quiz.
 - Publish it, host a game, join from another browser/device and complete a short test round.
 - Test that a player who leaves the lobby can rejoin with the same nickname.
