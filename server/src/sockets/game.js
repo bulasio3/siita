@@ -352,7 +352,7 @@ export function registerGameSockets(io) {
         room.answers.set(socket.id, { selected, isCorrect, pointsAwarded });
         callback({ ok: true, correct: isCorrect, points: pointsAwarded });
         socket.emit("answer-locked", { correct: isCorrect, points: pointsAwarded });
-        if (room.answers.size === room.players.size) revealResults(io, room);
+        if (room.answers.size === room.players.size) queueMicrotask(() => { void revealResults(io, room); });
       } catch (error) {
         if (client) await client.query("ROLLBACK").catch(() => {});
         console.error("player-submit-answer:", error);
