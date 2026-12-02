@@ -31,8 +31,12 @@ Deployment will be done after the application build and review.
 - Check `/api/health` on the Render URL; it should report both `status: ok` and `database: connected`.
 - Sign in to the admin workspace and create a test quiz.
 - Publish it, host a game, join from another browser/device and complete a short test round.
-- Test that a player who leaves the lobby can rejoin with the same nickname.
+- Test that a player who disconnects in the lobby is shown as reconnecting and can return with the same nickname.
+- Disconnect a player during a question and verify that reconnecting restores their current question, remaining timer and saved score.
+- Disconnect after submitting an answer and verify that the answer remains locked after reconnecting.
+- Test reconnecting during the results screen and final podium.
 - Test that a host disconnect ends the session and displays the final leaderboard.
+- Confirm that reconnecting after the room's 10-minute retention period is rejected safely.
 - Confirm the game appears in admin game history.
 
 ## Security reminders
