@@ -1,0 +1,175 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
+:root {
+  font-family: "DM Sans", sans-serif;
+  color: #f8f8ff;
+  background: #10132b;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  font-optical-sizing: auto;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+a { color: inherit; text-decoration: none; }
+.page-shell {
+  width: min(1180px, calc(100% - 64px));
+  margin: 0 auto;
+}
+.topbar {
+  height: 88px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255,255,255,.09);
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  font: 700 27px "Space Grotesk", sans-serif;
+  letter-spacing: -1.5px;
+}
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  border-radius: 12px;
+  color: #17152e;
+  background: #c7f36b;
+  font-size: 22px;
+}
+.brand-dot { color: #c7f36b; }
+.topbar-note, .eyebrow, .question-count, .score-footer, .feature-number {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.7px;
+}
+.topbar-note { color: #999bb6; }
+.hero {
+  min-height: 490px;
+  display: grid;
+  grid-template-columns: 1.05fr .95fr;
+  align-items: center;
+  gap: 30px;
+  padding: 50px 0 62px;
+}
+.eyebrow { color: #c7f36b; display: flex; align-items: center; gap: 9px; }
+.live-dot, .live-pill i {
+  width: 7px; height: 7px; border-radius: 50%; background: #c7f36b;
+  box-shadow: 0 0 14px rgba(199,243,107,.8);
+}
+h1, h2, h3, p { margin-top: 0; }
+h1 {
+  margin: 22px 0 18px;
+  font: 700 clamp(54px, 7vw, 82px)/.99 "Space Grotesk", sans-serif;
+  letter-spacing: -5px;
+}
+h1 span { color: #c7f36b; }
+.hero-description {
+  max-width: 440px;
+  color: #b3b5cb;
+  font-size: 16px;
+  line-height: 1.8;
+}
+.hero-tags { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 27px; }
+.hero-tags span {
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 30px;
+  padding: 9px 12px;
+  color: #d6d7e5;
+  font-size: 11px;
+}
+.hero-art { min-height: 390px; position: relative; display: grid; place-items: center; }
+.orbit { position: absolute; border: 1px solid rgba(255,255,255,.09); border-radius: 50%; }
+.orbit-one { width: 360px; height: 360px; }
+.orbit-two { width: 285px; height: 285px; border-style: dashed; }
+.score-card {
+  position: relative;
+  z-index: 1;
+  width: min(310px, 82%);
+  padding: 23px;
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 24px;
+  background: linear-gradient(145deg, #292d53, #1a1d3c);
+  box-shadow: 0 28px 80px rgba(0,0,0,.38);
+  transform: rotate(4deg);
+}
+.score-card-top, .score-footer { display: flex; align-items: center; justify-content: space-between; }
+.mini-brand { font: 700 17px "Space Grotesk"; }
+.live-pill { display: flex; align-items: center; gap: 6px; color: #c7f36b; font-size: 9px; font-weight: 800; }
+.live-pill i { width: 6px; height: 6px; }
+.question-count { color: #a6a8c1; margin-top: 30px; font-size: 9px; }
+.fake-question {
+  margin: 12px 0 20px;
+  font: 700 27px/1.15 "Space Grotesk";
+  letter-spacing: -.8px;
+}
+.answer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.answer {
+  height: 57px; display: grid; place-items: center; border-radius: 10px;
+  color: white; font-size: 22px; font-weight: 800;
+}
+.answer-red { background: #f35c69; }
+.answer-blue { background: #4d9af5; }
+.answer-yellow { background: #f2bd48; }
+.answer-green { background: #39bd91; }
+.score-footer { margin-top: 18px; color: #a6a8c1; font-size: 9px; }
+.score-footer strong { color: #fff; font: 700 17px "Space Grotesk"; }
+.float-shape { position: absolute; z-index: 2; }
+.shape-star { top: 38px; right: 70px; color: #c7f36b; font-size: 42px; }
+.shape-circle { bottom: 52px; left: 35px; color: #f35c69; font-size: 24px; }
+.shape-plus { top: 85px; left: 50px; color: #4d9af5; font-size: 38px; }
+.entry-section { padding: 28px 0 68px; }
+.section-heading { display: flex; align-items: end; justify-content: space-between; margin-bottom: 22px; }
+.section-heading h2 {
+  margin: 10px 0 0;
+  font: 700 32px "Space Grotesk";
+  letter-spacing: -1.4px;
+}
+.section-heading > p { margin: 0 0 4px; color: #9fa1ba; font-size: 13px; }
+.feature-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.feature-card {
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 22px;
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 18px;
+  background: rgba(255,255,255,.045);
+  transition: transform .2s ease, background .2s ease;
+}
+.feature-card:hover { transform: translateY(-5px); background: rgba(255,255,255,.075); }
+.feature-number { color: #8588a7; }
+.feature-card h3 { margin: 0 0 8px; font: 700 21px "Space Grotesk"; }
+.feature-card p { margin: 0; max-width: 290px; color: #aeb0c7; font-size: 12px; line-height: 1.7; }
+.feature-action {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-top: 16px; border-top: 1px solid rgba(255,255,255,.1);
+  font-size: 11px; font-weight: 700;
+}
+.feature-action span { font-size: 18px; }
+.violet .feature-action { color: #b9a4ff; }
+.coral .feature-action { color: #ff929a; }
+.mint .feature-action { color: #c7f36b; }
+.footer {
+  display: flex; justify-content: space-between; padding: 20px 0 28px;
+  border-top: 1px solid rgba(255,255,255,.09); color: #8588a7; font-size: 11px;
+}
+@media (max-width: 760px) {
+  .page-shell { width: min(100% - 36px, 560px); }
+  .topbar { height: 70px; }
+  .topbar-note { font-size: 8px; }
+  .hero { grid-template-columns: 1fr; padding: 55px 0 35px; gap: 8px; }
+  h1 { font-size: clamp(54px, 14vw, 76px); letter-spacing: -3.5px; }
+  .hero-art { min-height: 340px; }
+  .orbit-one { width: 310px; height: 310px; }
+  .orbit-two { width: 245px; height: 245px; }
+  .section-heading { display: block; }
+  .section-heading > p { margin-top: 10px; }
+  .feature-grid { grid-template-columns: 1fr; }
+  .feature-card { min-height: 190px; }
+}
