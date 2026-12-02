@@ -172,8 +172,14 @@ router.post("/:id/import", upload.single("file"), async (req, res, next) => {
 
 router.delete("/:id/questions/:questionId", async (req, res, next) => {
   try {
-    const result = await query("DELETE FROM questions WHERE id=$1 AND quiz_id=$2 RETURNING id", [req.params.questionId, req.params.id]);
-    if (!result.rowCount) return res.status(404).json({ message: "Question not found." });
+    const existing = await query("SELECT id FROM questions WHERE id=$1 AND quiz_id=$2", [req.params.questionId, req.params.id]);
+    if (!existing.rows[0]) return res.status(404).json({ message: "Question not found." });
+    const sessions = await query("SELECT COUNT(*)::int AS total FROM game_sessions WHERE quiz_id=$1", [req.params.id]);
+    if (sessions.rows[0].total > 0) {
+      return res.status(409).json({ message: "This quiz has game history. Questions cannot be deleted because previous answers must remain available." });
+    }
+    await query("DELETE FROM questions WHERE id=$1 AND quiz_id=$2", [req.params.questionId, req.params.id]);
+    await query("UPDATE quizzes SET updated_at=NOW() WHERE id=$1", [req.params.id]);
     res.json({ message: "Question deleted." });
   } catch (error) { next(error); }
 });
