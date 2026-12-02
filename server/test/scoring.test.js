@@ -17,3 +17,12 @@ test("awards zero points for an incorrect answer", () => {
 test("clamps negative response times to the maximum score", () => {
   assert.equal(calculateScore({ isCorrect: true, elapsedMs: -100, timeLimitSeconds: 15 }), 1000);
 });
+test("returns zero when the time limit is invalid", () => {
+  assert.equal(calculateScore({ isCorrect: true, elapsedMs: 100, timeLimitSeconds: 0 }), 0);
+});
+test("returns zero when the elapsed time is not finite", () => {
+  assert.equal(calculateScore({ isCorrect: true, elapsedMs: Number.NaN, timeLimitSeconds: 15 }), 0);
+});
+test("clamps answers submitted after the timer to the minimum score", () => {
+  assert.equal(calculateScore({ isCorrect: true, elapsedMs: 20000, timeLimitSeconds: 15 }), 500);
+});
