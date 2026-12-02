@@ -112,6 +112,10 @@ router.post("/:id/questions", async (req, res, next) => {
   try {
     const quiz = await query("SELECT id FROM quizzes WHERE id=$1", [req.params.id]);
     if (!quiz.rows[0]) return res.status(404).json({ message: "Quiz not found." });
+    const sessions = await query("SELECT COUNT(*)::int AS total FROM game_sessions WHERE quiz_id=$1", [req.params.id]);
+    if (sessions.rows[0].total > 0) {
+      return res.status(409).json({ message: "This quiz has game history. New questions cannot be added because previous game records must remain accurate." });
+    }
     const body = req.body;
     const questionText = String(body.question_text || "").trim();
     const options = ["A", "B", "C", "D"].map((key) => String(body[`option_${key.toLowerCase()}`] || "").trim());
@@ -142,6 +146,10 @@ router.post("/:id/import", handleQuestionFile, async (req, res, next) => {
     if (!["csv", "xlsx"].includes(extension)) return res.status(400).json({ message: "Only CSV and .xlsx Excel files are supported." });
     const quiz = await query("SELECT id FROM quizzes WHERE id=$1", [req.params.id]);
     if (!quiz.rows[0]) return res.status(404).json({ message: "Quiz not found." });
+    const sessions = await query("SELECT COUNT(*)::int AS total FROM game_sessions WHERE quiz_id=$1", [req.params.id]);
+    if (sessions.rows[0].total > 0) {
+      return res.status(409).json({ message: "This quiz has game history. Questions cannot be imported because previous game records must remain accurate." });
+    }
     let rows;
     try {
       const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
