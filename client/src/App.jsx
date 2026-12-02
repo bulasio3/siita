@@ -138,9 +138,14 @@ function App() {
     setQuizzes(data.quizzes || []);
   };
   const loadHistory = async () => {
-    const data = await request("/api/history", {}, token);
-    setSessions(data.sessions || []);
-    setView("history");
+    setMessage("");
+    try {
+      const data = await request("/api/history", {}, token);
+      setSessions(data.sessions || []);
+      setView("history");
+    } catch (error) {
+      setMessage(error.message || "Unable to load game history.");
+    }
   };
   const openSession = async (session) => {
     try {
@@ -152,6 +157,8 @@ function App() {
   const importQuestions = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    setImportPreview(null);
+    setPendingImportFile(null);
     const form = new FormData();
     form.append("file", file);
     setBusy(true);
@@ -168,13 +175,21 @@ function App() {
     const form = new FormData();
     form.append("file", pendingImportFile);
     setBusy(true);
+    setMessage("");
     try {
       const data = await request(`/api/quizzes/${activeQuiz.id}/import`, { method: "POST", body: form }, token);
-      const refreshed = await request(`/api/quizzes/${activeQuiz.id}`, {}, token);
-      setQuestions(refreshed.questions || []);
-      setMessage(data.message + (data.skipped ? ` ${data.skipped} invalid rows skipped.` : ""));
+      const successMessage = data.message + (data.skipped ? ` ${data.skipped} invalid rows skipped.` : "");
+      // Clear the pending file immediately after the successful write so a later
+      // refresh failure cannot cause the same questions to be imported twice.
       setImportPreview(null);
       setPendingImportFile(null);
+      setMessage(successMessage);
+      try {
+        const refreshed = await request(`/api/quizzes/${activeQuiz.id}`, {}, token);
+        setQuestions(refreshed.questions || []);
+      } catch {
+        setMessage(`${successMessage} Refresh the page to see the updated question list.`);
+      }
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); }
   };
