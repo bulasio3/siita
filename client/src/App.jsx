@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { io } from "socket.io-client";
 
-const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
 const socket = io(API, { autoConnect: false });
 const blankQuestion = { question_text: "", option_a: "", option_b: "", option_c: "", option_d: "", correct_option: "A", time_limit: 15, points: 1000 };
 const request = async (path, options = {}, token) => {
