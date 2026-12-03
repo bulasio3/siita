@@ -288,7 +288,7 @@ export function registerGameSockets(io) {
             socket.emit("question-started", { ...publicQuestion(question, room.currentIndex, room.questions.length), ends_at: endsAt });
             if (room.answers.has(socket.id)) {
               const savedAnswer = room.answers.get(socket.id);
-              socket.emit("answer-locked", { correct: savedAnswer.isCorrect, points: savedAnswer.pointsAwarded, correct_option: question.correct_option, correct_text: question[`option_${String(question.correct_option).toLowerCase()}`] });
+              socket.emit("answer-locked", { submitted: true });
             }
           }
         } else if (room.phase === "results") {
@@ -364,8 +364,7 @@ export function registerGameSockets(io) {
         player.score = Number(updated.rows[0].score);
         room.answers.set(socket.id, { selected, isCorrect, pointsAwarded });
         callback({ ok: true, correct: isCorrect, points: pointsAwarded });
-        socket.emit("answer-locked", { correct: isCorrect, points: pointsAwarded, correct_option: question.correct_option, correct_text: question[`option_${String(question.correct_option).toLowerCase()}`] });
-        if (room.answers.size === room.players.size) queueMicrotask(() => { void revealResults(io, room); });
+        socket.emit("answer-locked", { submitted: true });
       } catch (error) {
         if (client) await client.query("ROLLBACK").catch(() => {});
         console.error("player-submit-answer:", error);
