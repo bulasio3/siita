@@ -324,3 +324,33 @@ input:focus,select:focus { border-color:#c7f36b; box-shadow:0 0 0 3px rgba(199,2
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Interactive question formats */
+.field-help { color:#aeb0c7; font-size:10px; line-height:1.5; font-weight:500; letter-spacing:0; }
+.image-question-preview { overflow:hidden; border:1px solid rgba(255,255,255,.12); border-radius:13px; background:rgba(0,0,0,.18); }
+.image-question-preview img,.question-image { display:block; width:100%; max-height:320px; object-fit:contain; border-radius:13px; background:rgba(0,0,0,.18); }
+.special-question-fields { display:grid; gap:12px; }
+.pin-builder { display:grid; gap:9px; }
+.pin-builder p { margin:0; color:#aeb0c7; font-size:11px; line-height:1.6; }
+.pin-image-wrap { position:relative; width:100%; overflow:hidden; border:1px solid rgba(255,255,255,.14); border-radius:14px; background:#11142b; }
+.pin-image-wrap img { display:block; width:100%; max-height:420px; object-fit:contain; }
+.pin-builder-image,.pin-question .pin-image-wrap { cursor:crosshair; touch-action:manipulation; }
+.pin-marker { position:absolute; z-index:2; display:grid; place-items:center; width:34px; height:34px; border:3px solid #fff; border-radius:50% 50% 50% 0; background:#f35c69; color:#fff; font-size:17px; line-height:1; transform:translate(-50%,-85%) rotate(-45deg); box-shadow:0 3px 14px rgba(0,0,0,.45); pointer-events:none; }
+.pin-marker::first-letter { transform:rotate(45deg); }
+.correct-pin { background:#c7f36b; color:#15182e; }
+.live-slider { display:grid; gap:20px; padding:24px; border:1px solid rgba(255,255,255,.1); border-radius:16px; background:rgba(255,255,255,.045); }
+.slider-range-labels { display:flex; align-items:center; justify-content:space-between; gap:12px; color:#aeb0c7; font-size:12px; }
+.slider-range-labels strong { color:#c7f36b; font:700 27px "Space Grotesk"; }
+.answer-slider { width:100%; padding:0; accent-color:#c7f36b; cursor:pointer; }
+.live-slider .primary-button { justify-self:center; min-width:190px; }
+.host-slider-track { padding:17px; border-radius:12px; background:rgba(199,243,107,.08); color:#c7f36b; text-align:center; font-size:12px; }
+.pin-question { display:grid; gap:13px; }
+.pin-question .primary-button { justify-self:center; min-width:180px; }
+.result-pin-image { max-width:560px; margin:20px auto; }
+.result-pin-image .pin-marker { background:#c7f36b; color:#15182e; }
+@media(max-width:760px) {
+  .live-slider { padding:17px; }
+  .slider-range-labels strong { font-size:22px; }
+  .pin-image-wrap img { max-height:340px; }
+}
+
