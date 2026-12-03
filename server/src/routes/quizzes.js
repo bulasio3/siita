@@ -69,7 +69,7 @@ router.get("/:id", async (req, res, next) => {
     const quizResult = await query("SELECT * FROM quizzes WHERE id = $1", [req.params.id]);
     if (!quizResult.rows[0]) return res.status(404).json({ message: "Quiz not found." });
     const questions = await query(
-      "SELECT id, question_text, option_a, option_b, option_c, option_d, correct_option, time_limit, points, position FROM questions WHERE quiz_id = $1 ORDER BY position, id",
+      "SELECT * FROM questions WHERE quiz_id = $1 ORDER BY position, id",
       [req.params.id]
     );
     res.json({ quiz: quizResult.rows[0], questions: questions.rows });
