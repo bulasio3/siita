@@ -108,36 +108,70 @@ router.delete("/:id", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+const questionTypes = new Set(["multiple_choice", "image_choice", "slider", "pin"]);
+function prepareQuestion(body, { defaultTime = 15 } = {}) {
+  const questionText = String(body.question_text || "").trim();
+  const questionType = String(body.question_type || "multiple_choice");
+  const timeLimit = Number(body.time_limit || defaultTime);
+  const points = Number(body.points || 1000);
+  const imageUrl = String(body.image_url || "").trim() || null;
+  const options = ["A", "B", "C", "D"].map((key) => String(body[`option_${key.toLowerCase()}`] || "").trim());
+  const correct = String(body.correct_option || "").toUpperCase() || null;
+  const numeric = (value) => value !== "" && value !== null && value !== undefined && Number.isFinite(Number(value));
+  if (!questionText) return { error: "Enter the question text." };
+  if (!questionTypes.has(questionType)) return { error: "Choose a supported question type." };
+  if (!Number.isInteger(timeLimit) || timeLimit < 5 || timeLimit > 60) return { error: "Time limit must be between 5 and 60 seconds." };
+  if (!Number.isInteger(points) || points < 100 || points > 5000) return { error: "Points must be between 100 and 5,000." };
+  if (["image_choice", "pin"].includes(questionType)) {
+    try { const url = new URL(imageUrl); if (!["http:", "https:"].includes(url.protocol)) throw new Error(); }
+    catch { return { error: "Add a valid image URL beginning with https://." }; }
+  }
+  if (["multiple_choice", "image_choice"].includes(questionType)) {
+    if (options.some((option) => !option) || !["A", "B", "C", "D"].includes(correct)) {
+      return { error: "Enter all four options and choose the correct option." };
+    }
+  }
+  let sliderMin = null, sliderMax = null, correctValue = null, pinX = null, pinY = null;
+  if (questionType === "slider") {
+    if (![body.slider_min, body.slider_max, body.correct_value].every(numeric)) return { error: "Enter the slider minimum, maximum and correct value." };
+    sliderMin = Number(body.slider_min); sliderMax = Number(body.slider_max); correctValue = Number(body.correct_value);
+    if (!(sliderMax > sliderMin) || correctValue < sliderMin || correctValue > sliderMax) return { error: "The correct value must be between the slider minimum and maximum." };
+  }
+  if (questionType === "pin") {
+    if (![body.pin_x, body.pin_y].every(numeric)) return { error: "Set the correct pin position on the image." };
+    pinX = Number(body.pin_x); pinY = Number(body.pin_y);
+    if (pinX < 0 || pinX > 100 || pinY < 0 || pinY > 100) return { error: "Pin coordinates must be between 0 and 100." };
+  }
+  return {
+    value: {
+      questionText, questionType,
+      optionA: options[0] || null, optionB: options[1] || null, optionC: options[2] || null, optionD: options[3] || null,
+      correctOption: ["multiple_choice", "image_choice"].includes(questionType) ? correct : null,
+      timeLimit, points, imageUrl, sliderMin, sliderMax, correctValue, pinX, pinY
+    }
+  };
+}
+
 router.post("/:id/questions", async (req, res, next) => {
   try {
     const quiz = await query("SELECT id FROM quizzes WHERE id=$1", [req.params.id]);
     if (!quiz.rows[0]) return res.status(404).json({ message: "Quiz not found." });
     const sessions = await query("SELECT COUNT(*)::int AS total FROM game_sessions WHERE quiz_id=$1", [req.params.id]);
-    if (sessions.rows[0].total > 0) {
-      return res.status(409).json({ message: "This quiz has game history. New questions cannot be added because previous game records must remain accurate." });
-    }
-    const body = req.body;
-    const questionText = String(body.question_text || "").trim();
-    const options = ["A", "B", "C", "D"].map((key) => String(body[`option_${key.toLowerCase()}`] || "").trim());
-    const correct = String(body.correct_option || "").toUpperCase();
-    const timeLimit = Number(body.time_limit || 15);
-    const points = Number(body.points || 1000);
-    if (!questionText || options.some((option) => !option) || !["A", "B", "C", "D"].includes(correct)) {
-      return res.status(400).json({ message: "Enter the question, all four options and the correct option." });
-    }
-    if (!Number.isInteger(timeLimit) || timeLimit < 5 || timeLimit > 60) return res.status(400).json({ message: "Time limit must be between 5 and 60 seconds." });
-    if (!Number.isInteger(points) || points < 100 || points > 5000) return res.status(400).json({ message: "Points must be between 100 and 5,000." });
+    if (sessions.rows[0].total > 0) return res.status(409).json({ message: "This quiz has game history. Create a new quiz to protect its previous game records." });
+    const prepared = prepareQuestion(req.body);
+    if (prepared.error) return res.status(400).json({ message: prepared.error });
+    const q = prepared.value;
     const positionResult = await query("SELECT COALESCE(MAX(position), 0) + 1 AS next_position FROM questions WHERE quiz_id=$1", [req.params.id]);
     const result = await query(
-      `INSERT INTO questions (quiz_id, question_text, option_a, option_b, option_c, option_d, correct_option, time_limit, points, position)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [req.params.id, questionText, ...options, correct, timeLimit, points, positionResult.rows[0].next_position]
+      `INSERT INTO questions
+       (quiz_id,question_text,option_a,option_b,option_c,option_d,correct_option,time_limit,points,position,question_type,image_url,slider_min,slider_max,correct_value,pin_x,pin_y)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+      [req.params.id,q.questionText,q.optionA,q.optionB,q.optionC,q.optionD,q.correctOption,q.timeLimit,q.points,positionResult.rows[0].next_position,q.questionType,q.imageUrl,q.sliderMin,q.sliderMax,q.correctValue,q.pinX,q.pinY]
     );
     await query("UPDATE quizzes SET updated_at=NOW() WHERE id=$1", [req.params.id]);
     res.status(201).json({ question: result.rows[0] });
   } catch (error) { next(error); }
 });
-
 
 router.post("/:id/import", handleQuestionFile, async (req, res, next) => {
   try {
@@ -208,40 +242,18 @@ router.post("/:id/import", handleQuestionFile, async (req, res, next) => {
 
 router.patch("/:id/questions/:questionId", async (req, res, next) => {
   try {
-    const existing = await query(
-      "SELECT id FROM questions WHERE id=$1 AND quiz_id=$2",
-      [req.params.questionId, req.params.id]
-    );
+    const existing = await query("SELECT id FROM questions WHERE id=$1 AND quiz_id=$2", [req.params.questionId, req.params.id]);
     if (!existing.rows[0]) return res.status(404).json({ message: "Question not found." });
-
-    const sessions = await query(
-      "SELECT COUNT(*)::int AS total FROM game_sessions WHERE quiz_id=$1",
-      [req.params.id]
-    );
-    if (sessions.rows[0].total > 0) {
-      return res.status(409).json({ message: "This quiz has game history. Questions cannot be edited because previous reports must remain accurate." });
-    }
-
-    const body = req.body;
-    const questionText = String(body.question_text || "").trim();
-    const options = ["A", "B", "C", "D"].map((key) => String(body[`option_${key.toLowerCase()}`] || "").trim());
-    const correct = String(body.correct_option || "").toUpperCase();
-    const timeLimit = Number(body.time_limit);
-    const points = Number(body.points);
-    if (!questionText || options.some((option) => !option) || !["A", "B", "C", "D"].includes(correct)) {
-      return res.status(400).json({ message: "Enter the question, all four options and the correct option." });
-    }
-    if (!Number.isInteger(timeLimit) || timeLimit < 5 || timeLimit > 60) {
-      return res.status(400).json({ message: "Time limit must be between 5 and 60 seconds." });
-    }
-    if (!Number.isInteger(points) || points < 100 || points > 5000) {
-      return res.status(400).json({ message: "Points must be between 100 and 5,000." });
-    }
-
+    const sessions = await query("SELECT COUNT(*)::int AS total FROM game_sessions WHERE quiz_id=$1", [req.params.id]);
+    if (sessions.rows[0].total > 0) return res.status(409).json({ message: "This quiz has game history. Questions cannot be edited because previous reports must remain accurate." });
+    const prepared = prepareQuestion(req.body, { defaultTime: 15 });
+    if (prepared.error) return res.status(400).json({ message: prepared.error });
+    const q = prepared.value;
     const updated = await query(
-      `UPDATE questions SET question_text=$1,option_a=$2,option_b=$3,option_c=$4,option_d=$5,
-       correct_option=$6,time_limit=$7,points=$8 WHERE id=$9 AND quiz_id=$10 RETURNING *`,
-      [questionText, ...options, correct, timeLimit, points, req.params.questionId, req.params.id]
+      `UPDATE questions SET question_text=$1,option_a=$2,option_b=$3,option_c=$4,option_d=$5,correct_option=$6,
+       time_limit=$7,points=$8,question_type=$9,image_url=$10,slider_min=$11,slider_max=$12,correct_value=$13,pin_x=$14,pin_y=$15
+       WHERE id=$16 AND quiz_id=$17 RETURNING *`,
+      [q.questionText,q.optionA,q.optionB,q.optionC,q.optionD,q.correctOption,q.timeLimit,q.points,q.questionType,q.imageUrl,q.sliderMin,q.sliderMax,q.correctValue,q.pinX,q.pinY,req.params.questionId,req.params.id]
     );
     await query("UPDATE quizzes SET updated_at=NOW() WHERE id=$1", [req.params.id]);
     res.json({ question: updated.rows[0] });
