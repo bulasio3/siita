@@ -39,13 +39,13 @@ function sendHostState(socket, room) {
   }
 }
 
-function scoreSpecialAnswer(question, answer) {
+function scoreSpecialAnswer(question, answer, elapsedMs) {
   const type = question.question_type || "multiple_choice";
   if (type === "multiple_choice" || type === "image_choice") {
     const selected = String(answer?.option || "").toUpperCase();
     if (!["A", "B", "C", "D"].includes(selected)) return null;
     const isCorrect = selected === question.correct_option;
-    const pointsAwarded = isCorrect ? Number(question.points) : 0;
+    const pointsAwarded = calculateScore({ isCorrect, elapsedMs, timeLimitSeconds: question.time_limit, maxPoints: question.points });
     return { selected, response: { option: selected }, isCorrect, pointsAwarded };
   }
   if (type === "slider") {
@@ -316,7 +316,7 @@ export function registerGameSockets(io) {
         } else if (room.phase === "results") {
           const question = room.questions[room.currentIndex];
           socket.emit("question-results", {
-            correct_option: question.correct_option,
+            ...questionReveal(question),
             correct_count: [...room.answers.values()].filter((answer) => answer.isCorrect).length,
             player_count: room.players.size,
             leaderboard: publicPlayers(room)
@@ -352,7 +352,7 @@ export function registerGameSockets(io) {
       if (!room || !player || room.phase !== "question" || room.answers.has(socket.id)) return callback({ ok: false, message: "Your answer was not accepted." });
       const elapsed = Math.max(0, Date.now() - room.questionStartedAt);
       if (elapsed >= question.time_limit * 1000) { revealResults(io, room); return callback({ ok: false, message: "Time is up. Your answer was not accepted." }); }
-      const evaluated = scoreSpecialAnswer(question, answer || { option });
+      const evaluated = scoreSpecialAnswer(question, answer || { option }, elapsed);
       if (!evaluated) return callback({ ok: false, message: "Submit a valid answer for this question." });
       const { selected, response, isCorrect, pointsAwarded } = evaluated;
       let client;
