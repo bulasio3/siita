@@ -29,7 +29,7 @@ function sendHostState(socket, room) {
   } else if (room.phase === "results") {
     const question = room.questions[room.currentIndex];
     socket.emit("question-results", {
-      correct_option: question.correct_option,
+      ...questionReveal(question),
       correct_count: [...room.answers.values()].filter((answer) => answer.isCorrect).length,
       player_count: room.players.size,
       leaderboard: publicPlayers(room)
@@ -39,20 +39,42 @@ function sendHostState(socket, room) {
   }
 }
 
+function scoreSpecialAnswer(question, answer) {
+  const type = question.question_type || "multiple_choice";
+  if (type === "multiple_choice" || type === "image_choice") {
+    const selected = String(answer?.option || "").toUpperCase();
+    if (!["A", "B", "C", "D"].includes(selected)) return null;
+    const isCorrect = selected === question.correct_option;
+    const pointsAwarded = isCorrect ? Number(question.points) : 0;
+    return { selected, response: { option: selected }, isCorrect, pointsAwarded };
+  }
+  if (type === "slider") {
+    const value = Number(answer?.value);
+    const min = Number(question.slider_min), max = Number(question.slider_max), correct = Number(question.correct_value);
+    if (!Number.isFinite(value) || value < min || value > max) return null;
+    const range = max - min, error = Math.abs(value - correct);
+    return { selected: String(value), response: { value }, isCorrect: error <= range * 0.05, pointsAwarded: Math.round(Number(question.points) * Math.max(0, 1 - error / (range * 0.5))) };
+  }
+  if (type === "pin") {
+    const x = Number(answer?.x), y = Number(answer?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 100 || y < 0 || y > 100) return null;
+    const distance = Math.hypot(x - Number(question.pin_x), y - Number(question.pin_y));
+    return { selected: x.toFixed(2) + "," + y.toFixed(2), response: { x, y }, isCorrect: distance <= 8, pointsAwarded: Math.round(Number(question.points) * Math.max(0, 1 - distance / 50)) };
+  }
+  return null;
+}
+
+function questionReveal(question) {
+  return { question_type: question.question_type || "multiple_choice", correct_option: question.correct_option, correct_value: question.correct_value === null ? null : Number(question.correct_value), pin_x: question.pin_x === null ? null : Number(question.pin_x), pin_y: question.pin_y === null ? null : Number(question.pin_y), image_url: question.image_url || null };
+}
 function publicQuestion(question, index, total) {
   return {
-    id: question.id,
-    question_text: question.question_text,
-    options: [
-      { key: "A", text: question.option_a },
-      { key: "B", text: question.option_b },
-      { key: "C", text: question.option_c },
-      { key: "D", text: question.option_d }
-    ],
-    time_limit: question.time_limit,
-    points: question.points,
-    question_number: index + 1,
-    total_questions: total
+    id: question.id, question_text: question.question_text, question_type: question.question_type || "multiple_choice",
+    image_url: question.image_url || null,
+    options: ["A", "B", "C", "D"].filter((key) => question["option_" + key.toLowerCase()]).map((key) => ({ key, text: question["option_" + key.toLowerCase()] })),
+    slider_min: question.slider_min === null ? 0 : Number(question.slider_min),
+    slider_max: question.slider_max === null ? 100 : Number(question.slider_max),
+    time_limit: question.time_limit, points: question.points, question_number: index + 1, total_questions: total
   };
 }
 
@@ -98,7 +120,7 @@ async function revealResults(io, room) {
   const question = room.questions[room.currentIndex];
   const correctCount = [...room.answers.values()].filter((answer) => answer.isCorrect).length;
   io.to(room.pin).emit("question-results", {
-    correct_option: question.correct_option,
+    ...questionReveal(question),
     correct_count: correctCount,
     player_count: room.players.size,
     leaderboard: publicPlayers(room)
@@ -322,28 +344,17 @@ export function registerGameSockets(io) {
       }
     });
 
-    socket.on("player-submit-answer", async ({ option } = {}, callback = () => {}) => {
+    socket.on("player-submit-answer", async ({ answer, option } = {}, callback = () => {}) => {
       const pin = socket.data.playerPin;
       const room = rooms.get(pin);
       const player = room?.players.get(socket.id);
       const question = room?.questions[room.currentIndex];
-      if (!room || !player || room.phase !== "question" || room.answers.has(socket.id)) {
-        return callback({ ok: false, message: "Your answer was not accepted." });
-      }
-      const selected = String(option || "").toUpperCase();
-      if (!["A", "B", "C", "D"].includes(selected)) return callback({ ok: false, message: "Choose one of the four answers." });
+      if (!room || !player || room.phase !== "question" || room.answers.has(socket.id)) return callback({ ok: false, message: "Your answer was not accepted." });
       const elapsed = Math.max(0, Date.now() - room.questionStartedAt);
-      if (elapsed >= question.time_limit * 1000) {
-        revealResults(io, room);
-        return callback({ ok: false, message: "Time is up. Your answer was not accepted." });
-      }
-      const isCorrect = selected === question.correct_option;
-      const pointsAwarded = calculateScore({
-        isCorrect,
-        elapsedMs: elapsed,
-        timeLimitSeconds: question.time_limit,
-        maxPoints: question.points
-      });
+      if (elapsed >= question.time_limit * 1000) { revealResults(io, room); return callback({ ok: false, message: "Time is up. Your answer was not accepted." }); }
+      const evaluated = scoreSpecialAnswer(question, answer || { option });
+      if (!evaluated) return callback({ ok: false, message: "Submit a valid answer for this question." });
+      const { selected, response, isCorrect, pointsAwarded } = evaluated;
       let client;
       let finishPendingWrite;
       const pendingWrite = new Promise((resolve) => { finishPendingWrite = resolve; });
@@ -352,9 +363,9 @@ export function registerGameSockets(io) {
         client = await pool.connect();
         await client.query("BEGIN");
         await client.query(
-          `INSERT INTO answers (session_id, player_id, question_id, selected_option, is_correct, response_time_ms, points_awarded)
-           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-          [room.id, player.id, question.id, selected, isCorrect, elapsed, pointsAwarded]
+          `INSERT INTO answers (session_id, player_id, question_id, selected_option, is_correct, response_time_ms, points_awarded, response_data)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)`,
+          [room.id, player.id, question.id, selected, isCorrect, elapsed, pointsAwarded, JSON.stringify(response)]
         );
         const updated = await client.query(
           "UPDATE game_players SET score=score+$1 WHERE id=$2 RETURNING score",
@@ -362,7 +373,7 @@ export function registerGameSockets(io) {
         );
         await client.query("COMMIT");
         player.score = Number(updated.rows[0].score);
-        room.answers.set(socket.id, { selected, isCorrect, pointsAwarded });
+        room.answers.set(socket.id, { selected, response, isCorrect, pointsAwarded });
         callback({ ok: true, correct: isCorrect, points: pointsAwarded });
         socket.emit("answer-locked", { submitted: true });
       } catch (error) {
@@ -486,7 +497,7 @@ export async function restoreActiveGames(io) {
       if (["question", "results"].includes(room.phase)) {
         const question = room.questions[room.currentIndex];
         const answerRows = await query(
-          "SELECT a.player_id, a.selected_option, a.is_correct, a.points_awarded FROM answers a WHERE a.session_id=$1 AND a.question_id=$2",
+          "SELECT a.player_id, a.selected_option, a.response_data, a.is_correct, a.points_awarded FROM answers a WHERE a.session_id=$1 AND a.question_id=$2",
           [room.id, question.id]
         );
         for (const answer of answerRows.rows) {
@@ -494,6 +505,7 @@ export async function restoreActiveGames(io) {
           if (playerEntry) {
             room.answers.set(playerEntry[0], {
               selected: answer.selected_option,
+              response: answer.response_data,
               isCorrect: answer.is_correct,
               pointsAwarded: Number(answer.points_awarded)
             });
