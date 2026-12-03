@@ -96,7 +96,21 @@ export async function initialiseDatabase() {
       UNIQUE(player_id, question_id)
     );
 
-    CREATE INDEX IF NOT EXISTS idx_questions_quiz_position ON questions(quiz_id, position);
+    ALTER TABLE questions ALTER COLUMN option_a DROP NOT NULL;
+    ALTER TABLE questions ALTER COLUMN option_b DROP NOT NULL;
+    ALTER TABLE questions ALTER COLUMN option_c DROP NOT NULL;
+    ALTER TABLE questions ALTER COLUMN option_d DROP NOT NULL;
+    ALTER TABLE questions ALTER COLUMN correct_option DROP NOT NULL;
+    ALTER TABLE questions ADD COLUMN IF NOT EXISTS question_type VARCHAR(24) NOT NULL DEFAULT 'multiple_choice';
+    ALTER TABLE questions ADD COLUMN IF NOT EXISTS image_url TEXT;
+    ALTER TABLE questions ADD COLUMN IF NOT EXISTS slider_min NUMERIC;
+    ALTER TABLE questions ADD COLUMN IF NOT EXISTS slider_max NUMERIC;
+    ALTER TABLE questions ADD COLUMN IF NOT EXISTS correct_value NUMERIC;
+    ALTER TABLE questions ADD COLUMN IF NOT EXISTS pin_x NUMERIC;
+    ALTER TABLE questions ADD COLUMN IF NOT EXISTS pin_y NUMERIC;
+    ALTER TABLE answers ALTER COLUMN selected_option TYPE TEXT;
+    ALTER TABLE answers ADD COLUMN IF NOT EXISTS response_data JSONB;
+        CREATE INDEX IF NOT EXISTS idx_questions_quiz_position ON questions(quiz_id, position);
     CREATE INDEX IF NOT EXISTS idx_sessions_pin ON game_sessions(pin);
     CREATE INDEX IF NOT EXISTS idx_players_session ON game_players(session_id);
     CREATE INDEX IF NOT EXISTS idx_answers_session ON answers(session_id);
