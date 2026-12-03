@@ -50,7 +50,7 @@ function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const incomingPin = params.get("pin");
-    if (incomingPin && /^\\d{6}$/.test(incomingPin)) setPin(incomingPin);
+    if (incomingPin && /^\d{6}$/.test(incomingPin)) setPin(incomingPin);
   }, []);
 
   useEffect(() => {
