@@ -121,7 +121,7 @@ function finishGame(io, room) {
 
 export function registerGameSockets(io) {
   io.on("connection", (socket) => {
-    socket.on("host-create-game", async ({ quizId } = {}, callback = () => {}) => {
+    socket.on("host-create-game", async ({ quizId, showAnswerText = true } = {}, callback = () => {}) => {
       try {
         const quizResult = await query("SELECT id, title FROM quizzes WHERE id=$1 AND is_published=TRUE", [quizId]);
         if (!quizResult.rows[0]) return callback({ ok: false, message: "That quiz is unavailable. Ask the host to publish it first." });
@@ -154,13 +154,13 @@ export function registerGameSockets(io) {
         );
         const room = {
           id: session.rows[0].id, pin, quiz: quizResult.rows[0], questions: questionResult.rows,
-          hostId: socket.id, hostReconnectTokenHash, players: new Map(), phase: "lobby", currentIndex: 0,
+          hostId: socket.id, hostReconnectTokenHash, showAnswerText: showAnswerText !== false, players: new Map(), phase: "lobby", currentIndex: 0,
           answers: new Map(), pendingAnswerWrites: new Set(), timer: null, questionStartedAt: null
         };
         rooms.set(pin, room);
         socket.join(pin);
         socket.data.hostPin = pin;
-        callback({ ok: true, pin, quiz: room.quiz, players: [], reconnectToken: hostReconnectToken });
+        callback({ ok: true, pin, quiz: room.quiz, players: [], showAnswerText: room.showAnswerText, reconnectToken: hostReconnectToken });
       } catch (error) {
         console.error("host-create-game:", error);
         callback({ ok: false, message: "Unable to create the game right now." });
@@ -192,7 +192,7 @@ export function registerGameSockets(io) {
         socket.data.hostPin = pin;
         socket.join(pin);
         await query("UPDATE game_sessions SET host_socket_id=$1 WHERE id=$2", [socket.id, room.id]);
-        callback({ ok: true, pin, quiz: room.quiz, phase: room.phase });
+        callback({ ok: true, pin, quiz: room.quiz, phase: room.phase, showAnswerText: room.showAnswerText });
         if (room.phase === "question") {
           const question = room.questions[room.currentIndex];
           if (Date.now() >= room.questionStartedAt + question.time_limit * 1000) {
@@ -469,6 +469,7 @@ export async function restoreActiveGames(io) {
         questions: questionResult.rows,
         hostId: null,
         hostReconnectTokenHash: session.host_reconnect_token_hash,
+        showAnswerText: true,
         players,
         phase: session.status === "active" ? "question" : session.status === "results" ? "results" : session.status === "finished" ? "podium" : "lobby",
         currentIndex,
