@@ -505,7 +505,7 @@ export async function restoreActiveGames(io) {
       if (room.phase === "question") {
         const question = room.questions[room.currentIndex];
         const remainingMs = room.questionStartedAt + question.time_limit * 1000 - Date.now();
-        if (remainingMs <= 0 || room.answers.size === room.players.size) {
+        if (remainingMs <= 0) {
           await revealResults(io, room);
         } else {
           room.timer = setTimeout(() => revealResults(io, room), remainingMs);
