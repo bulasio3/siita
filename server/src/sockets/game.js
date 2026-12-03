@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { query, pool } from "../db.js";
-import { calculateScore } from "../game/scoring.js";
+import { scoreQuestionAnswer } from "../game/question-scoring.js";
 
 const rooms = new Map();
 const makePin = () => String(randomInt(100000, 1000000));
@@ -37,31 +37,6 @@ function sendHostState(socket, room) {
   } else if (room.phase === "podium") {
     socket.emit("game-finished", { leaderboard: publicPlayers(room) });
   }
-}
-
-function scoreSpecialAnswer(question, answer, elapsedMs) {
-  const type = question.question_type || "multiple_choice";
-  if (type === "multiple_choice" || type === "image_choice") {
-    const selected = String(answer?.option || "").toUpperCase();
-    if (!["A", "B", "C", "D"].includes(selected)) return null;
-    const isCorrect = selected === question.correct_option;
-    const pointsAwarded = calculateScore({ isCorrect, elapsedMs, timeLimitSeconds: question.time_limit, maxPoints: question.points });
-    return { selected, response: { option: selected }, isCorrect, pointsAwarded };
-  }
-  if (type === "slider") {
-    const value = Number(answer?.value);
-    const min = Number(question.slider_min), max = Number(question.slider_max), correct = Number(question.correct_value);
-    if (!Number.isFinite(value) || value < min || value > max) return null;
-    const range = max - min, error = Math.abs(value - correct);
-    return { selected: String(value), response: { value }, isCorrect: error <= range * 0.05, pointsAwarded: Math.round(Number(question.points) * Math.max(0, 1 - error / (range * 0.5))) };
-  }
-  if (type === "pin") {
-    const x = Number(answer?.x), y = Number(answer?.y);
-    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 100 || y < 0 || y > 100) return null;
-    const distance = Math.hypot(x - Number(question.pin_x), y - Number(question.pin_y));
-    return { selected: x.toFixed(2) + "," + y.toFixed(2), response: { x, y }, isCorrect: distance <= 8, pointsAwarded: Math.round(Number(question.points) * Math.max(0, 1 - distance / 50)) };
-  }
-  return null;
 }
 
 function questionReveal(question) {
@@ -352,7 +327,7 @@ export function registerGameSockets(io) {
       if (!room || !player || room.phase !== "question" || room.answers.has(socket.id)) return callback({ ok: false, message: "Your answer was not accepted." });
       const elapsed = Math.max(0, Date.now() - room.questionStartedAt);
       if (elapsed >= question.time_limit * 1000) { revealResults(io, room); return callback({ ok: false, message: "Time is up. Your answer was not accepted." }); }
-      const evaluated = scoreSpecialAnswer(question, answer || { option }, elapsed);
+      const evaluated = scoreQuestionAnswer(question, answer || { option }, elapsed);
       if (!evaluated) return callback({ ok: false, message: "Submit a valid answer for this question." });
       const { selected, response, isCorrect, pointsAwarded } = evaluated;
       let client;
