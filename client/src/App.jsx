@@ -19,7 +19,7 @@ function Brand() {
 }
 
 function App() {
-  const [view, setView] = useState("home");
+  const [view, setView] = useState(() => window.location.pathname.replace(/\/+$/, "") === "/admin" ? "admin-login" : "home");
   const [pin, setPin] = useState("");
   const [nickname, setNickname] = useState("");
   const [message, setMessage] = useState("");
@@ -28,7 +28,6 @@ function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [quizzes, setQuizzes] = useState([]);
-  const [publicQuizzes, setPublicQuizzes] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [sessionDetail, setSessionDetail] = useState(null);
   const [importPreview, setImportPreview] = useState(null);
@@ -201,23 +200,6 @@ function App() {
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); }
   };
-  const openHostMode = async () => {
-    setBusy(true); setMessage("");
-    try {
-      const data = await request("/api/quizzes/public");
-      setPublicQuizzes(data.quizzes || []);
-      setView("host-select");
-    } catch (error) { setMessage(error.message); }
-    finally { setBusy(false); }
-  };
-  const openAdmin = async () => {
-    setMessage(""); setBusy(true);
-    try {
-      if (!token) { setView("admin-login"); return; }
-      await loadQuizzes(); setView("admin");
-    } catch { localStorage.removeItem("siita_admin_token"); setToken(""); setView("admin-login"); }
-    finally { setBusy(false); }
-  };
   const login = async (event) => {
     event.preventDefault(); setBusy(true); setMessage("");
     try {
@@ -326,7 +308,7 @@ function App() {
       if (!result?.ok) setMessage(result?.message || "Answer not accepted.");
     });
   };
-  const signOut = () => { localStorage.removeItem("siita_admin_token"); setToken(""); setView("home"); };
+  const signOut = () => { localStorage.removeItem("siita_admin_token"); setToken(""); setPassword(""); setView("admin-login"); };
 
   const leaderboardRows = useMemo(() => leaderboard.slice().sort((a, b) => b.score - a.score), [leaderboard]);
   const backHome = () => {
@@ -340,7 +322,7 @@ function App() {
   return (
     <main className="app-shell">
       <header className="app-header"><Brand /><div className="header-actions">
-        {view === "home" ? <><button className="text-button" onClick={openAdmin}>Admin</button><span className="header-caption">PLAY • THINK • WIN</span></> : canNavigateHome ? <button className="text-button" onClick={backHome}>← Home</button> : <span className="header-caption">GAME IN PROGRESS</span>}
+        {view === "home" ? <span className="header-caption">PLAY • THINK • WIN</span> : view.startsWith("admin") || view === "history" || view === "history-detail" || view === "quiz-editor" ? <span className="header-caption">ADMIN PORTAL</span> : canNavigateHome ? <button className="text-button" onClick={backHome}>← Home</button> : <span className="header-caption">GAME IN PROGRESS</span>}
       </div></header>
 
       {view === "home" && <><section className="hero">
@@ -352,10 +334,8 @@ function App() {
           <div className="score-card"><div className="score-card-top"><span className="mini-brand">siita.</span><span className="live-pill"><i/> LIVE</span></div><div className="question-count">QUESTION 03 / 10</div><div className="fake-question">Which answer<br/>will win it?</div><div className="answer-grid"><span className="answer answer-red">▲</span><span className="answer answer-blue">◆</span><span className="answer answer-yellow">●</span><span className="answer answer-green">■</span></div><div className="score-footer"><span>TIME LEFT</span><strong>00:15</strong></div></div>
         </div></section>
         <section className="entry-section"><div className="section-heading"><div><div className="eyebrow">JUMP INTO THE ACTION</div><h2>Ready to play?</h2></div><p>Enter your game PIN and join the room.</p></div>
-          <form className="join-panel" onSubmit={(e) => {e.preventDefault(); joinGame();}}><label>GAME PIN<input inputMode="numeric" maxLength="6" placeholder="Enter 6-digit PIN" value={pin} onChange={(e)=>setPin(e.target.value.replace(/\D/g,""))}/></label><label>YOUR NICKNAME<input maxLength="24" placeholder="Choose a nickname" value={nickname} onChange={(e)=>setNickname(e.target.value)}/></label><button className="primary-button" disabled={busy || pin.length!==6 || nickname.trim().length<2}>{busy ? "Joining…" : "Join game →"}</button></form><div className="host-entry"><span>Hosting a quiz?</span><button className="text-button" onClick={openHostMode}>Choose a quiz to host →</button></div>
+          <form className="join-panel" onSubmit={(e) => {e.preventDefault(); joinGame();}}><label>GAME PIN<input inputMode="numeric" maxLength="6" placeholder="Enter 6-digit PIN" value={pin} onChange={(e)=>setPin(e.target.value.replace(/\D/g,""))}/></label><label>YOUR NICKNAME<input maxLength="24" placeholder="Choose a nickname" value={nickname} onChange={(e)=>setNickname(e.target.value)}/></label><button className="primary-button" disabled={busy || pin.length!==6 || nickname.trim().length<2}>{busy ? "Joining…" : "Join game →"}</button></form>
         </section><footer className="footer"><span>© {new Date().getFullYear()} Siita</span><span>Made for curious minds.</span></footer></>}
-
-      {view === "host-select" && <section className="workspace"><button className="text-button" onClick={backHome}>← Back home</button><div className="workspace-heading"><div><div className="eyebrow">HOST A LIVE GAME</div><h2>Pick your quiz.</h2><p>Choose a published quiz to create a room and invite players.</p></div></div><div className="display-mode-panel"><div><strong>Big-screen answer display</strong><p>Choose what appears on the shared screen. Player devices will show color-only answer buttons.</p></div><div className="display-mode-options"><button type="button" className={showAnswerText ? "mode-choice selected" : "mode-choice"} onClick={()=>setShowAnswerText(true)}>Show answer text</button><button type="button" className={!showAnswerText ? "mode-choice selected" : "mode-choice"} onClick={()=>setShowAnswerText(false)}>Colors only</button></div></div><div className="quiz-grid">{publicQuizzes.map((quiz)=><article className="quiz-card" key={quiz.id}><div className="quiz-card-top"><span className="quiz-icon">✦</span><span className="status published">READY TO PLAY</span></div><h3>{quiz.title}</h3><p>{quiz.description || "A Siita quiz ready for a live challenge."}</p><div className="quiz-meta">{quiz.question_count} questions · {quiz.category}</div><div className="quiz-actions"><button className="primary-button" disabled={busy} onClick={()=>hostGame(quiz)}>Create game room →</button></div></article>)}{!publicQuizzes.length && <div className="empty-state"><h3>No published quizzes yet.</h3><p>An administrator needs to publish a quiz before it can be hosted.</p></div>}</div></section>}
 
       {view === "admin-login" && <section className="center-stage"><form className="surface-card auth-card" onSubmit={login}><div className="eyebrow">SIITA CONTROL ROOM</div><h2>Welcome back.</h2><p>Sign in to manage quizzes and questions.</p><label>ADMIN EMAIL<input type="email" required value={email} onChange={(e)=>setEmail(e.target.value)} placeholder="admin@siita.app"/></label><label>PASSWORD<input type="password" required value={password} onChange={(e)=>setPassword(e.target.value)} placeholder="Your password"/></label><button className="primary-button" disabled={busy}>{busy ? "Signing in…" : "Sign in →"}</button>{message && <p className="notice">{message}</p>}</form></section>}
 
@@ -372,7 +352,7 @@ function App() {
 
       {view === "host-lobby" && <section className="center-stage"><div className="surface-card game-card"><div className="eyebrow">YOUR GAME IS READY</div><h2>Share the PIN.</h2><p>{activeQuiz?.title}</p><div className="pin-display">{gamePin}</div><div className="join-qr-panel"><div className="join-qr-frame"><img src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=12&data=${encodeURIComponent(`${window.location.origin}/?pin=${gamePin}`)}`} alt="QR code to join this Siita game" /></div><div className="join-qr-copy"><strong>Scan to join</strong><p>Players can scan this code with their phone camera. Siita will open with the game PIN already filled in.</p><a href={`https://siita-five.vercel.app/?pin=${gamePin}`} target="_blank" rel="noreferrer">Open player join page ↗</a></div></div><p className="muted">Or visit Siita and enter the six-digit PIN manually.</p><div className="player-chips">{players.map((p)=><span key={p.id}>{p.nickname}{p.connected === false ? " · reconnecting" : ""}</span>)}{!players.length && <span>Waiting for players…</span>}</div><div className="game-card-footer"><span>{players.length} players joined</span><div className="inline-actions"><button className="secondary-button" onClick={endGame}>Cancel room</button><button className="primary-button" onClick={startGame} disabled={!players.length}>Start game →</button></div></div>{message && <p className="notice">{message}</p>}</div></section>}
 
-      {["host-question","player-question"].includes(view) && currentQuestion && <section className="center-stage"><div className="surface-card live-question-card"><div className="live-question-top"><span>QUESTION {currentQuestion.question_number} / {currentQuestion.total_questions}</span><strong>{secondsLeft}s</strong></div><div className="timer-track"><span style={{width:`${Math.max(0,secondsLeft/currentQuestion.time_limit*100)}%`}}/></div><h2>{currentQuestion.question_text}</h2><div className={`live-options ${view==="player-question" || !showAnswerText ? "colors-only" : ""}`}>{currentQuestion.options.map((option)=><button key={option.key} disabled={view==="host-question" || answerLocked || secondsLeft===0} className={`live-option option-${option.key.toLowerCase()}`} onClick={()=>submitAnswer(option.key)}><b>{view==="player-question" ? ["▲","◆","●","■"]["ABCD".indexOf(option.key)] : showAnswerText ? option.key : ["▲","◆","●","■"]["ABCD".indexOf(option.key)]}</b>{view==="host-question" && showAnswerText ? <span>{option.text}</span> : null}</button>)}</div>{view==="host-question" ? <div className="game-card-footer"><span>{players.length} players in room</span><button className="secondary-button" onClick={endGame}>End game</button></div> : <p className="answer-status">{answerLocked ? <><strong>{answerFeedback?.correct ? `Correct! +${answerFeedback.points} points` : "Answer locked."}</strong>{answerFeedback?.correct_option && <span>Correct answer: {answerFeedback.correct_option} — {answerFeedback.correct_text}</span>}</> : secondsLeft===0 ? "Time is up!" : "Choose your answer before time runs out."}</p>}</div></section>}
+      {["host-question","player-question"].includes(view) && currentQuestion && <section className="center-stage"><div className="surface-card live-question-card"><div className="live-question-top"><span>QUESTION {currentQuestion.question_number} / {currentQuestion.total_questions}</span><strong>{secondsLeft}s</strong></div><div className="timer-track"><span style={{width:`${Math.max(0,secondsLeft/currentQuestion.time_limit*100)}%`}}/></div><h2>{currentQuestion.question_text}</h2><div className={`live-options ${view==="player-question" || !showAnswerText ? "colors-only" : ""}`}>{currentQuestion.options.map((option)=><button key={option.key} disabled={view==="host-question" || answerLocked || secondsLeft===0} className={`live-option option-${option.key.toLowerCase()}`} onClick={()=>submitAnswer(option.key)}><b>{view==="player-question" ? ["▲","◆","●","■"]["ABCD".indexOf(option.key)] : showAnswerText ? option.key : ["▲","◆","●","■"]["ABCD".indexOf(option.key)]}</b>{view==="host-question" && showAnswerText ? <span>{option.text}</span> : null}</button>)}</div>{view==="host-question" ? <div className="game-card-footer"><span>{players.length} players in room</span><button className="secondary-button" onClick={endGame}>End game</button></div> : <p className="answer-status">{answerLocked ? <><strong>Answer submitted.</strong><span>Your answer is locked. The correct answer will be revealed when the timer ends.</span></> : secondsLeft===0 ? "Time is up! The answer will be revealed shortly." : "Choose your answer before time runs out."}</p>}</div></section>}
 
       {["host-results","player-results"].includes(view) && <section className="center-stage"><div className="surface-card game-card"><div className="eyebrow">QUESTION RESULTS</div><h2>The correct answer was {gameResults?.correct_option}.</h2><p>{gameResults?.correct_count} of {gameResults?.player_count} players got it right.</p><Leaderboard rows={leaderboardRows}/>{view==="host-results" ? <button className="primary-button" onClick={nextQuestion}>Next question →</button> : <p className="muted">Waiting for the host to continue…</p>}</div></section>}
 
