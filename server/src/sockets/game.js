@@ -329,7 +329,10 @@ export function registerGameSockets(io) {
       if (elapsed >= question.time_limit * 1000) { revealResults(io, room); return callback({ ok: false, message: "Time is up. Your answer was not accepted." }); }
       const evaluated = scoreQuestionAnswer(question, answer || { option }, elapsed);
       if (!evaluated) return callback({ ok: false, message: "Submit a valid answer for this question." });
-      const { selected, response, isCorrect } = evaluated;\n      const nextStreak = isCorrect ? (Number(player.currentStreak || 0) + 1) : 0;\n      const streakBonus = isCorrect && nextStreak >= 3 ? Math.min(250, (nextStreak - 2) * 50) : 0;\n      const pointsAwarded = evaluated.pointsAwarded + streakBonus;
+      const { selected, response, isCorrect } = evaluated;
+      const nextStreak = isCorrect ? (Number(player.currentStreak || 0) + 1) : 0;
+      const streakBonus = isCorrect && nextStreak >= 3 ? Math.min(250, (nextStreak - 2) * 50) : 0;
+      const pointsAwarded = evaluated.pointsAwarded + streakBonus;
       let client;
       let finishPendingWrite;
       const pendingWrite = new Promise((resolve) => { finishPendingWrite = resolve; });
@@ -343,11 +346,15 @@ export function registerGameSockets(io) {
           [room.id, player.id, question.id, selected, isCorrect, elapsed, pointsAwarded, JSON.stringify(response)]
         );
         const updated = await client.query(
-          "UPDATE game_players SET score=score+$1 WHERE id=$2 RETURNING score",
-          [pointsAwarded, player.id]
+          "UPDATE game_players SET score=score+$1, current_streak=$2, best_streak=GREATEST(best_streak,$2), correct_answers=correct_answers+$3, total_answers=total_answers+1 WHERE id=$4 RETURNING score,current_streak,best_streak,correct_answers,total_answers",
+          [pointsAwarded, nextStreak, isCorrect ? 1 : 0, player.id]
         );
         await client.query("COMMIT");
         player.score = Number(updated.rows[0].score);
+        player.currentStreak = Number(updated.rows[0].current_streak);
+        player.bestStreak = Number(updated.rows[0].best_streak);
+        player.correctAnswers = Number(updated.rows[0].correct_answers);
+        player.totalAnswers = Number(updated.rows[0].total_answers);
         room.answers.set(socket.id, { selected, response, isCorrect, pointsAwarded });
         callback({ ok: true, correct: isCorrect, points: pointsAwarded });
         socket.emit("answer-locked", { submitted: true });
@@ -439,7 +446,7 @@ export async function restoreActiveGames(io) {
         players.set(offlineSocketId, {
           id: row.id,
           nickname: row.nickname,
-          score: Number(row.score),
+          score: Number(row.score), currentStreak: Number(row.current_streak), bestStreak: Number(row.best_streak), correctAnswers: Number(row.correct_answers), totalAnswers: Number(row.total_answers),
           socketId: offlineSocketId,
           connected: false,
           reconnectTokenHash: row.reconnect_token_hash
