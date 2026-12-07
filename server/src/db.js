@@ -128,6 +128,29 @@ export async function initialiseDatabase() {
       (SELECT jsonb_agg(to_jsonb(q) ORDER BY q.position, q.id) FROM questions q WHERE q.quiz_id=s.quiz_id),
       '[]'::jsonb
     ) WHERE s.question_snapshot IS NULL;
+    UPDATE game_players p SET
+      total_answers = stats.total_answers,
+      correct_answers = stats.correct_answers
+    FROM (
+      SELECT player_id, COUNT(*)::int AS total_answers,
+        COUNT(*) FILTER (WHERE is_correct)::int AS correct_answers
+      FROM answers GROUP BY player_id
+    ) stats
+    WHERE p.id=stats.player_id AND p.total_answers=0;
+    WITH streak_groups AS (
+      SELECT player_id,
+        ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY answered_at,id)
+        - ROW_NUMBER() OVER (PARTITION BY player_id,is_correct ORDER BY answered_at,id) AS grp
+      FROM answers WHERE is_correct=TRUE
+    ), streak_lengths AS (
+      SELECT player_id, COUNT(*)::int AS streak FROM streak_groups GROUP BY player_id,grp
+    ), best_streaks AS (
+      SELECT player_id, MAX(streak)::int AS best_streak FROM streak_lengths GROUP BY player_id
+    )
+    UPDATE game_players p SET best_streak=COALESCE(b.best_streak,0)
+    FROM (SELECT p2.id, COALESCE(MAX(s.best_streak),0) AS best_streak
+          FROM game_players p2 LEFT JOIN best_streaks s ON s.player_id=p2.id GROUP BY p2.id) b
+    WHERE p.id=b.id AND p.best_streak=0;
     ALTER TABLE answers ALTER COLUMN selected_option TYPE TEXT;
     ALTER TABLE answers ADD COLUMN IF NOT EXISTS response_data JSONB;
         CREATE INDEX IF NOT EXISTS idx_questions_quiz_position ON questions(quiz_id, position);
