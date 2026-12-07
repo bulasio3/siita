@@ -137,11 +137,13 @@ export async function initialiseDatabase() {
       FROM answers GROUP BY player_id
     ) stats
     WHERE p.id=stats.player_id AND p.total_answers=0;
-    WITH streak_groups AS (
-      SELECT player_id,
-        ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY answered_at,id)
-        - ROW_NUMBER() OVER (PARTITION BY player_id,is_correct ORDER BY answered_at,id) AS grp
-      FROM answers WHERE is_correct=TRUE
+    WITH numbered_answers AS (
+      SELECT player_id,is_correct,
+        ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY answered_at,id) AS seq,
+        ROW_NUMBER() OVER (PARTITION BY player_id,is_correct ORDER BY answered_at,id) AS same_result_seq
+      FROM answers
+    ), streak_groups AS (
+      SELECT player_id, seq-same_result_seq AS grp FROM numbered_answers WHERE is_correct=TRUE
     ), streak_lengths AS (
       SELECT player_id, COUNT(*)::int AS streak FROM streak_groups GROUP BY player_id,grp
     ), best_streaks AS (
