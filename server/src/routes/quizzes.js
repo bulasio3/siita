@@ -6,6 +6,7 @@ import { requireAdmin } from "../middleware/auth.js";
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
+const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 }, fileFilter: (_req, file, done) => done(null, /^image\\/(jpeg|png|webp|gif)$/.test(file.mimetype)) });
 const handleQuestionFile = (req, res, next) => upload.single("file")(req, res, (error) => {
   if (!error) return next();
   if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
@@ -34,7 +35,7 @@ router.get("/public", async (_req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.use(requireAdmin);
+router.get("/media/:mediaId", async (req, res, next) => {\n  try {\n    const result = await query("SELECT mime_type,data FROM question_media WHERE id=$1", [req.params.mediaId]);\n    if (!result.rows[0]) return res.status(404).json({ message: "Image not found." });\n    res.set("Content-Type", result.rows[0].mime_type);\n    res.set("Cache-Control", "public, max-age=31536000, immutable");\n    res.send(result.rows[0].data);\n  } catch (error) { next(error); }\n});\n\nrouter.use(requireAdmin);
 
 router.get("/", async (_req, res, next) => {
   try {
@@ -108,18 +109,18 @@ router.delete("/:id", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-const questionTypes = new Set(["multiple_choice", "image_choice", "slider", "pin"]);
+const questionTypes = new Set(["multiple_choice", "image_choice", "slider", "pin", "true_false", "short_answer"]);
 function prepareQuestion(body, { defaultTime = 15 } = {}) {
   const questionText = String(body.question_text || "").trim();
   const questionType = String(body.question_type || "multiple_choice");
   const timeLimit = Number(body.time_limit || defaultTime);
   const points = Number(body.points || 1000);
-  const imageUrl = String(body.image_url || "").trim() || null;
+  const imageUrl = String(body.image_url || "").trim() || null;\n  const difficulty = String(body.difficulty || "medium").toLowerCase();\n  const explanation = String(body.explanation || "").trim();\n  const acceptedAnswers = Array.isArray(body.accepted_answers) ? body.accepted_answers.map((v) => String(v).trim()).filter(Boolean).slice(0, 10) : String(body.accepted_answers || "").split(",").map((v) => v.trim()).filter(Boolean).slice(0, 10);
   const options = ["A", "B", "C", "D"].map((key) => String(body[`option_${key.toLowerCase()}`] || "").trim());
   const correct = String(body.correct_option || "").toUpperCase() || null;
   const numeric = (value) => value !== "" && value !== null && value !== undefined && Number.isFinite(Number(value));
   if (!questionText) return { error: "Enter the question text." };
-  if (!questionTypes.has(questionType)) return { error: "Choose a supported question type." };
+  if (!questionTypes.has(questionType)) return { error: "Choose a supported question type." };\n  if (!["easy","medium","hard"].includes(difficulty)) return { error: "Choose an easy, medium or hard difficulty." };\n  if (explanation.length > 1000) return { error: "Explanation must be 1,000 characters or fewer." };
   if (!Number.isInteger(timeLimit) || timeLimit < 5 || timeLimit > 60) return { error: "Time limit must be between 5 and 60 seconds." };
   if (!Number.isInteger(points) || points < 100 || points > 5000) return { error: "Points must be between 100 and 5,000." };
   if (["image_choice", "pin"].includes(questionType)) {
@@ -131,7 +132,7 @@ function prepareQuestion(body, { defaultTime = 15 } = {}) {
       return { error: "Enter all four options and choose the correct option." };
     }
   }
-  let sliderMin = null, sliderMax = null, correctValue = null, pinX = null, pinY = null;
+  if (questionType === "true_false" && !["T","F"].includes(correct)) return { error: "Choose True or False as the correct answer." };\n  if (questionType === "short_answer" && (!acceptedAnswers.length || acceptedAnswers.some((v) => v.length > 160))) return { error: "Add at least one accepted answer (up to 160 characters each). Separate alternatives with commas." };\n  let sliderMin = null, sliderMax = null, correctValue = null, pinX = null, pinY = null;
   if (questionType === "slider") {
     if (![body.slider_min, body.slider_max, body.correct_value].every(numeric)) return { error: "Enter the slider minimum, maximum and correct value." };
     sliderMin = Number(body.slider_min); sliderMax = Number(body.slider_max); correctValue = Number(body.correct_value);
@@ -147,12 +148,12 @@ function prepareQuestion(body, { defaultTime = 15 } = {}) {
       questionText, questionType,
       optionA: options[0] || null, optionB: options[1] || null, optionC: options[2] || null, optionD: options[3] || null,
       correctOption: ["multiple_choice", "image_choice"].includes(questionType) ? correct : null,
-      timeLimit, points, imageUrl, sliderMin, sliderMax, correctValue, pinX, pinY
+      timeLimit, points, imageUrl, sliderMin, sliderMax, correctValue, pinX, pinY, difficulty, explanation, acceptedAnswers
     }
   };
 }
 
-router.post("/:id/questions", async (req, res, next) => {
+router.post("/:id/media", (req, res, next) => imageUpload.single("image")(req, res, async (error) => {\n  if (error) return res.status(400).json({ message: error.code === "LIMIT_FILE_SIZE" ? "Images must be 5 MB or smaller." : "Choose a JPG, PNG, WEBP or GIF image." });\n  if (!req.file) return res.status(400).json({ message: "Choose an image to upload." });\n  try {\n    const result = await query("INSERT INTO question_media (mime_type,data) VALUES ($1,$2) RETURNING id", [req.file.mimetype, req.file.buffer]);\n    res.status(201).json({ image_url: `/api/quizzes/media/${result.rows[0].id}` });\n  } catch (uploadError) { next(uploadError); }\n}));\n\nrouter.post("/:id/questions/reorder", async (req, res, next) => {\n  try {\n    const ids = Array.isArray(req.body.question_ids) ? req.body.question_ids.map(String) : [];\n    const current = await query("SELECT id FROM questions WHERE quiz_id=$1 ORDER BY position,id", [req.params.id]);\n    const expected = current.rows.map((r) => String(r.id));\n    if (ids.length !== expected.length || new Set(ids).size !== ids.length || ids.some((id) => !expected.includes(id))) return res.status(400).json({ message: "The question order is invalid." });\n    const client = await pool.connect();\n    try { await client.query("BEGIN"); for (let i=0;i<ids.length;i++) await client.query("UPDATE questions SET position=$1 WHERE id=$2 AND quiz_id=$3", [i+1,ids[i],req.params.id]); await client.query("COMMIT"); }\n    catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }\n    res.json({ message: "Question order saved." });\n  } catch (error) { next(error); }\n});\n\nrouter.post("/:id/questions", async (req, res, next) => {
   try {
     const quiz = await query("SELECT id FROM quizzes WHERE id=$1", [req.params.id]);
     if (!quiz.rows[0]) return res.status(404).json({ message: "Quiz not found." });
