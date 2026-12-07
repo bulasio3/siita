@@ -40,7 +40,7 @@ function sendHostState(socket, room) {
 }
 
 function questionReveal(question) {
-  return { question_type: question.question_type || "multiple_choice", correct_option: question.correct_option, correct_value: question.correct_value === null ? null : Number(question.correct_value), pin_x: question.pin_x === null ? null : Number(question.pin_x), pin_y: question.pin_y === null ? null : Number(question.pin_y), image_url: question.image_url || null };
+  return { question_type: question.question_type || "multiple_choice", explanation: question.explanation || "", difficulty: question.difficulty || "medium", accepted_answers: question.accepted_answers || [], correct_option: question.correct_option, correct_value: question.correct_value === null ? null : Number(question.correct_value), pin_x: question.pin_x === null ? null : Number(question.pin_x), pin_y: question.pin_y === null ? null : Number(question.pin_y), image_url: question.image_url || null };
 }
 function publicQuestion(question, index, total) {
   return {
@@ -417,7 +417,7 @@ export function registerGameSockets(io) {
 
 export async function restoreActiveGames(io) {
   const sessions = await query(
-    `SELECT s.id, s.pin, s.quiz_id, s.status, s.current_question, s.question_started_at,
+    `SELECT s.id, s.pin, s.quiz_id, s.status, s.current_question, s.question_started_at, s.question_snapshot,
             s.host_reconnect_token_hash, s.ended_at, q.title AS quiz_title
      FROM game_sessions s
      JOIN quizzes q ON q.id=s.quiz_id
