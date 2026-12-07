@@ -124,6 +124,10 @@ export async function initialiseDatabase() {
       data BYTEA NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    UPDATE game_sessions s SET question_snapshot = COALESCE(
+      (SELECT jsonb_agg(to_jsonb(q) ORDER BY q.position, q.id) FROM questions q WHERE q.quiz_id=s.quiz_id),
+      '[]'::jsonb
+    ) WHERE s.question_snapshot IS NULL;
     ALTER TABLE answers ALTER COLUMN selected_option TYPE TEXT;
     ALTER TABLE answers ADD COLUMN IF NOT EXISTS response_data JSONB;
         CREATE INDEX IF NOT EXISTS idx_questions_quiz_position ON questions(quiz_id, position);
