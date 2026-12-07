@@ -13,10 +13,10 @@ export function scoreQuestionAnswer(question, answer, elapsedMs) {
     return { selected, response: { option: selected }, isCorrect, pointsAwarded };
   }
   if (type === "short_answer") {
-    const value = String(answer?.text || "").trim().replace(/\\s+/g, " ").toLocaleLowerCase();
+    const value = String(answer?.text || "").trim().replace(/\s+/g, " ").toLocaleLowerCase();
     if (!value || value.length > 160) return null;
     const accepted = Array.isArray(question.accepted_answers) ? question.accepted_answers : [];
-    const normalise = (item) => String(item).trim().replace(/\\s+/g, " ").toLocaleLowerCase();
+    const normalise = (item) => String(item).trim().replace(/\s+/g, " ").toLocaleLowerCase();
     const isCorrect = accepted.some((item) => normalise(item) === value);
     const pointsAwarded = calculateScore({ isCorrect, elapsedMs, timeLimitSeconds: question.time_limit, maxPoints: question.points });
     return { selected: value, response: { text: value }, isCorrect, pointsAwarded };
