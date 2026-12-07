@@ -46,7 +46,7 @@ function publicQuestion(question, index, total) {
   return {
     id: question.id, question_text: question.question_text, question_type: question.question_type || "multiple_choice", difficulty: question.difficulty || "medium",
     image_url: question.image_url || null,
-    options: ["A", "B", "C", "D"].filter((key) => question["option_" + key.toLowerCase()]).map((key) => ({ key, text: question["option_" + key.toLowerCase()] })),
+    options: (question.question_type === "true_false" ? [{ key: "T", text: "True" }, { key: "F", text: "False" }] : ["A", "B", "C", "D"].filter((key) => question["option_" + key.toLowerCase()]).map((key) => ({ key, text: question["option_" + key.toLowerCase()] }))),
     slider_min: question.slider_min === null ? 0 : Number(question.slider_min),
     slider_max: question.slider_max === null ? 100 : Number(question.slider_max),
     time_limit: question.time_limit, points: question.points, question_number: index + 1, total_questions: total
@@ -146,8 +146,8 @@ export function registerGameSockets(io) {
         const hostReconnectToken = makeReconnectToken();
         const hostReconnectTokenHash = hashReconnectToken(hostReconnectToken);
         const session = await query(
-          "INSERT INTO game_sessions (pin, quiz_id, host_socket_id, host_reconnect_token_hash) VALUES ($1,$2,$3,$4) RETURNING id",
-          [pin, quizId, socket.id, hostReconnectTokenHash]
+          "INSERT INTO game_sessions (pin, quiz_id, host_socket_id, host_reconnect_token_hash, question_snapshot) VALUES ($1,$2,$3,$4,$5::jsonb) RETURNING id",
+          [pin, quizId, socket.id, hostReconnectTokenHash, JSON.stringify(questionResult.rows)]
         );
         const room = {
           id: session.rows[0].id, pin, quiz: quizResult.rows[0], questions: questionResult.rows,
