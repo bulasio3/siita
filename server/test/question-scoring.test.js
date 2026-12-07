@@ -39,3 +39,19 @@ test("retains classic multiple-choice answer scoring", () => {
   assert.equal(result.isCorrect, true);
   assert.equal(result.pointsAwarded, 750);
 });
+
+test("scores true-false questions using the selected boolean option", () => {
+  const result = scoreQuestionAnswer({ question_type: "true_false", correct_option: "T", time_limit: 15, points: 1000 }, { option: "T" }, 3000);
+  assert.equal(result.isCorrect, true);
+  assert.ok(result.pointsAwarded > 500);
+});
+
+test("accepts typed answers without case or repeated-space differences", () => {
+  const result = scoreQuestionAnswer({ question_type: "short_answer", accepted_answers: ["Kampala City"], time_limit: 15, points: 1000 }, { text: "  KAMPALA   CITY " }, 3000);
+  assert.equal(result.isCorrect, true);
+});
+
+test("applies a higher score ceiling to hard questions", () => {
+  const result = scoreQuestionAnswer({ question_type: "multiple_choice", correct_option: "A", time_limit: 15, points: 1000, difficulty: "hard" }, { option: "A" }, 0);
+  assert.equal(result.pointsAwarded, 1250);
+});
