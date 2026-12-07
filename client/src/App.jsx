@@ -415,7 +415,7 @@ function App() {
 }
 
 function Leaderboard({ rows }) {
-  return <div className="leaderboard">{rows.map((row,index)=><div className="leader-row" key={row.id}><span className="leader-rank">{index===0?"👑":index+1}</span><strong>{row.nickname}</strong><span>{row.score.toLocaleString()} pts</span></div>)}</div>;
+  return <div className="leaderboard">{rows.map((row,index)=><div className="leader-row" key={row.id}><span className="leader-rank">{index===0?"👑":index+1}</span><strong>{row.nickname}</strong><span>{row.score.toLocaleString()} pts{row.best_streak ? " · 🔥 "+row.best_streak : ""}{row.total_answers ? " · "+Math.round((row.correct_answers/row.total_answers)*100)+"% accuracy" : ""}</span></div>)}</div>;
 }
 
 export default App;
