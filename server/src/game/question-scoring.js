@@ -2,12 +2,22 @@ import { calculateScore } from "./scoring.js";
 
 export function scoreQuestionAnswer(question, answer, elapsedMs) {
   const type = question.question_type || "multiple_choice";
-  if (type === "multiple_choice" || type === "image_choice") {
+  if (type === "multiple_choice" || type === "image_choice" || type === "true_false") {
     const selected = String(answer?.option || "").toUpperCase();
-    if (!["A", "B", "C", "D"].includes(selected)) return null;
+    const allowed = type === "true_false" ? ["T", "F"] : ["A", "B", "C", "D"];
+    if (!allowed.includes(selected)) return null;
     const isCorrect = selected === question.correct_option;
     const pointsAwarded = calculateScore({ isCorrect, elapsedMs, timeLimitSeconds: question.time_limit, maxPoints: question.points });
     return { selected, response: { option: selected }, isCorrect, pointsAwarded };
+  }
+  if (type === "short_answer") {
+    const value = String(answer?.text || "").trim().replace(/\\s+/g, " ").toLocaleLowerCase();
+    if (!value || value.length > 160) return null;
+    const accepted = Array.isArray(question.accepted_answers) ? question.accepted_answers : [];
+    const normalise = (item) => String(item).trim().replace(/\\s+/g, " ").toLocaleLowerCase();
+    const isCorrect = accepted.some((item) => normalise(item) === value);
+    const pointsAwarded = calculateScore({ isCorrect, elapsedMs, timeLimitSeconds: question.time_limit, maxPoints: question.points });
+    return { selected: value, response: { text: value }, isCorrect, pointsAwarded };
   }
   if (type === "slider") {
     const value = Number(answer?.value);
