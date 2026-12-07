@@ -47,7 +47,8 @@ function App() {
   const [playerTitle, setPlayerTitle] = useState("");
   const [showAnswerText, setShowAnswerText] = useState(true);
   const [sliderAnswer, setSliderAnswer] = useState(50);
-  const [pinSelection, setPinSelection] = useState(null);\n  const [shortAnswer, setShortAnswer] = useState("");
+  const [pinSelection, setPinSelection] = useState(null);
+  const [shortAnswer, setShortAnswer] = useState("");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
