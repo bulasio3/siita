@@ -9,7 +9,7 @@ const hashReconnectToken = (token) => createHash("sha256").update(token).digest(
 
 function publicPlayers(room) {
   return [...room.players.values()]
-    .map(({ id, nickname, score, connected }) => ({ id, nickname, score, connected: connected !== false }))
+    .map(({ id, nickname, score, connected, currentStreak, bestStreak, correctAnswers, totalAnswers }) => ({ id, nickname, score, connected: connected !== false, current_streak: currentStreak || 0, best_streak: bestStreak || 0, correct_answers: correctAnswers || 0, total_answers: totalAnswers || 0 }))
     .sort((a, b) => b.score - a.score);
 }
 
@@ -44,7 +44,7 @@ function questionReveal(question) {
 }
 function publicQuestion(question, index, total) {
   return {
-    id: question.id, question_text: question.question_text, question_type: question.question_type || "multiple_choice",
+    id: question.id, question_text: question.question_text, question_type: question.question_type || "multiple_choice", difficulty: question.difficulty || "medium",
     image_url: question.image_url || null,
     options: ["A", "B", "C", "D"].filter((key) => question["option_" + key.toLowerCase()]).map((key) => ({ key, text: question["option_" + key.toLowerCase()] })),
     slider_min: question.slider_min === null ? 0 : Number(question.slider_min),
@@ -220,7 +220,7 @@ export function registerGameSockets(io) {
           "INSERT INTO game_players (session_id, nickname, socket_id, reconnect_token_hash) VALUES ($1,$2,$3,$4) RETURNING id",
           [room.id, nickname, socket.id, hashReconnectToken(reconnectToken)]
         );
-        const player = { id: result.rows[0].id, nickname, score: 0, socketId: socket.id, connected: true, reconnectTokenHash: hashReconnectToken(reconnectToken) };
+        const player = { id: result.rows[0].id, nickname, score: 0, currentStreak: 0, bestStreak: 0, correctAnswers: 0, totalAnswers: 0, socketId: socket.id, connected: true, reconnectTokenHash: hashReconnectToken(reconnectToken) };
         room.players.set(socket.id, player);
         socket.join(pin);
         socket.data.playerPin = pin;
@@ -244,7 +244,7 @@ export function registerGameSockets(io) {
         // Let an in-flight answer finish before moving its socket-keyed answer state.
         await Promise.all([...(room.pendingAnswerWrites || [])]);
         const saved = await query(
-          "SELECT id, nickname, score FROM game_players WHERE session_id=$1 AND reconnect_token_hash=$2",
+          "SELECT id, nickname, score, current_streak, best_streak, correct_answers, total_answers FROM game_players WHERE session_id=$1 AND reconnect_token_hash=$2",
           [room.id, hashReconnectToken(reconnectToken)]
         );
         const row = saved.rows[0];
@@ -329,7 +329,7 @@ export function registerGameSockets(io) {
       if (elapsed >= question.time_limit * 1000) { revealResults(io, room); return callback({ ok: false, message: "Time is up. Your answer was not accepted." }); }
       const evaluated = scoreQuestionAnswer(question, answer || { option }, elapsed);
       if (!evaluated) return callback({ ok: false, message: "Submit a valid answer for this question." });
-      const { selected, response, isCorrect, pointsAwarded } = evaluated;
+      const { selected, response, isCorrect } = evaluated;\n      const nextStreak = isCorrect ? (Number(player.currentStreak || 0) + 1) : 0;\n      const streakBonus = isCorrect && nextStreak >= 3 ? Math.min(250, (nextStreak - 2) * 50) : 0;\n      const pointsAwarded = evaluated.pointsAwarded + streakBonus;
       let client;
       let finishPendingWrite;
       const pendingWrite = new Promise((resolve) => { finishPendingWrite = resolve; });
@@ -422,9 +422,9 @@ export async function restoreActiveGames(io) {
   for (const session of sessions.rows) {
     try {
       const [questionResult, playerResult] = await Promise.all([
-        query("SELECT * FROM questions WHERE quiz_id=$1 ORDER BY position, id", [session.quiz_id]),
+        Promise.resolve({ rows: Array.isArray(session.question_snapshot) && session.question_snapshot.length ? session.question_snapshot : (await query("SELECT * FROM questions WHERE quiz_id=$1 ORDER BY position, id", [session.quiz_id])).rows }),
         query(
-          "SELECT id, nickname, score, reconnect_token_hash FROM game_players WHERE session_id=$1 ORDER BY joined_at, id",
+          "SELECT id, nickname, score, current_streak, best_streak, correct_answers, total_answers, reconnect_token_hash FROM game_players WHERE session_id=$1 ORDER BY joined_at, id",
           [session.id]
         )
       ]);
