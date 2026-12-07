@@ -2,12 +2,14 @@ import { calculateScore } from "./scoring.js";
 
 export function scoreQuestionAnswer(question, answer, elapsedMs) {
   const type = question.question_type || "multiple_choice";
+  const difficultyMultiplier = ({ easy: 0.8, medium: 1, hard: 1.25 })[question.difficulty || "medium"] || 1;
+  const maxPoints = Number(question.points || 1000) * difficultyMultiplier;
   if (type === "multiple_choice" || type === "image_choice" || type === "true_false") {
     const selected = String(answer?.option || "").toUpperCase();
     const allowed = type === "true_false" ? ["T", "F"] : ["A", "B", "C", "D"];
     if (!allowed.includes(selected)) return null;
     const isCorrect = selected === question.correct_option;
-    const pointsAwarded = calculateScore({ isCorrect, elapsedMs, timeLimitSeconds: question.time_limit, maxPoints: question.points });
+    const pointsAwarded = calculateScore({ isCorrect, elapsedMs, timeLimitSeconds: question.time_limit, maxPoints });
     return { selected, response: { option: selected }, isCorrect, pointsAwarded };
   }
   if (type === "short_answer") {
@@ -28,7 +30,7 @@ export function scoreQuestionAnswer(question, answer, elapsedMs) {
       selected: String(value),
       response: { value },
       isCorrect: error <= range * 0.05,
-      pointsAwarded: Math.round(Number(question.points) * Math.max(0, 1 - error / (range * 0.5)))
+      pointsAwarded: Math.round(maxPoints * Math.max(0, 1 - error / (range * 0.5)))
     };
   }
   if (type === "pin") {
@@ -39,7 +41,7 @@ export function scoreQuestionAnswer(question, answer, elapsedMs) {
       selected: x.toFixed(2) + "," + y.toFixed(2),
       response: { x, y },
       isCorrect: distance <= 8,
-      pointsAwarded: Math.round(Number(question.points) * Math.max(0, 1 - distance / 50))
+      pointsAwarded: Math.round(maxPoints * Math.max(0, 1 - distance / 50))
     };
   }
   return null;
