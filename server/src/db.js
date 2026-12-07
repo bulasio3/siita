@@ -108,6 +108,22 @@ export async function initialiseDatabase() {
     ALTER TABLE questions ADD COLUMN IF NOT EXISTS correct_value NUMERIC;
     ALTER TABLE questions ADD COLUMN IF NOT EXISTS pin_x NUMERIC;
     ALTER TABLE questions ADD COLUMN IF NOT EXISTS pin_y NUMERIC;
+    ALTER TABLE questions ADD COLUMN IF NOT EXISTS difficulty VARCHAR(12) NOT NULL DEFAULT 'medium';
+    ALTER TABLE questions ADD COLUMN IF NOT EXISTS explanation TEXT NOT NULL DEFAULT '';
+    ALTER TABLE questions ADD COLUMN IF NOT EXISTS accepted_answers JSONB NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE questions DROP CONSTRAINT IF EXISTS questions_correct_option_check;
+    ALTER TABLE questions ADD CONSTRAINT questions_correct_option_check CHECK (correct_option IS NULL OR correct_option IN ('A','B','C','D','T','F'));
+    ALTER TABLE game_sessions ADD COLUMN IF NOT EXISTS question_snapshot JSONB;
+    ALTER TABLE game_players ADD COLUMN IF NOT EXISTS current_streak INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE game_players ADD COLUMN IF NOT EXISTS best_streak INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE game_players ADD COLUMN IF NOT EXISTS correct_answers INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE game_players ADD COLUMN IF NOT EXISTS total_answers INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE IF NOT EXISTS question_media (
+      id BIGSERIAL PRIMARY KEY,
+      mime_type VARCHAR(80) NOT NULL,
+      data BYTEA NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
     ALTER TABLE answers ALTER COLUMN selected_option TYPE TEXT;
     ALTER TABLE answers ADD COLUMN IF NOT EXISTS response_data JSONB;
         CREATE INDEX IF NOT EXISTS idx_questions_quiz_position ON questions(quiz_id, position);
