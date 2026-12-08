@@ -18,7 +18,7 @@ export function scoreQuestionAnswer(question, answer, elapsedMs) {
     const accepted = Array.isArray(question.accepted_answers) ? question.accepted_answers : [];
     const normalise = (item) => String(item).trim().replace(/\s+/g, " ").toLocaleLowerCase();
     const isCorrect = accepted.some((item) => normalise(item) === value);
-    const pointsAwarded = calculateScore({ isCorrect, elapsedMs, timeLimitSeconds: question.time_limit, maxPoints: question.points });
+    const pointsAwarded = calculateScore({ isCorrect, elapsedMs, timeLimitSeconds: question.time_limit, maxPoints });
     return { selected: value, response: { text: value }, isCorrect, pointsAwarded };
   }
   if (type === "slider") {
