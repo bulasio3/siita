@@ -26,6 +26,7 @@ function sendHostState(socket, room) {
       ...publicQuestion(question, room.currentIndex, room.questions.length),
       ends_at: room.questionStartedAt + question.time_limit * 1000
     });
+    socket.emit("answer-progress", { answered_count: room.answers.size, player_count: room.players.size });
   } else if (room.phase === "results") {
     const question = room.questions[room.currentIndex];
     socket.emit("question-results", {
@@ -291,6 +292,7 @@ export function registerGameSockets(io) {
             await revealResults(io, room);
           } else {
             socket.emit("question-started", { ...publicQuestion(question, room.currentIndex, room.questions.length), ends_at: endsAt });
+            socket.emit("answer-progress", { answered_count: room.answers.size, player_count: room.players.size });
             if (room.answers.has(socket.id)) {
               const savedAnswer = room.answers.get(socket.id);
               socket.emit("answer-locked", { submitted: true });
