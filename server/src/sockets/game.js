@@ -93,6 +93,10 @@ async function revealResults(io, room) {
   room.phase = "results";
   await query("UPDATE game_sessions SET status='results' WHERE id=$1", [room.id]).catch((error) => console.error("Could not persist question results state:", error));
   const question = room.questions[room.currentIndex];
+  for (const [socketId, player] of room.players.entries()) {
+    const answer = room.answers.get(socketId);
+    if (answer) io.to(socketId).emit("personal-answer-result", { is_correct: answer.isCorrect, base_points: answer.basePoints, streak_bonus: answer.streakBonus, points_awarded: answer.pointsAwarded, current_streak: answer.currentStreak, best_streak: player.bestStreak || 0 });
+  }
   const correctCount = [...room.answers.values()].filter((answer) => answer.isCorrect).length;
   io.to(room.pin).emit("question-results", {
     ...questionReveal(question),
@@ -355,8 +359,8 @@ export function registerGameSockets(io) {
         player.bestStreak = Number(updated.rows[0].best_streak);
         player.correctAnswers = Number(updated.rows[0].correct_answers);
         player.totalAnswers = Number(updated.rows[0].total_answers);
-        room.answers.set(socket.id, { selected, response, isCorrect, pointsAwarded });
-        callback({ ok: true, correct: isCorrect, points: pointsAwarded });
+        room.answers.set(socket.id, { selected, response, isCorrect, pointsAwarded, basePoints: evaluated.pointsAwarded, streakBonus, currentStreak: nextStreak, bestStreak: player.bestStreak });
+        callback({ ok: true });
         socket.emit("answer-locked", { submitted: true });
       } catch (error) {
         if (client) await client.query("ROLLBACK").catch(() => {});
