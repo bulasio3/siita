@@ -393,3 +393,17 @@ input:focus,select:focus { border-color:#c7f36b; box-shadow:0 0 0 3px rgba(199,2
   .bank-filters { grid-template-columns: 1fr; }
   .bank-question { align-items:flex-start; flex-direction:column; }
 }
+
+
+.bank-bulk-tools { display:flex; align-items:center; flex-wrap:wrap; gap:9px; padding:12px; margin:12px 0; border:1px solid rgba(164,145,255,.18); border-radius:12px; background:rgba(111,83,190,.08); }
+.bank-bulk-tools label { display:flex; align-items:center; gap:8px; color:#c8c5df; font-size:12px; }
+.bank-bulk-tools input { width:76px; min-width:76px; }
+.bank-select { display:flex; align-items:center; padding:0 8px; }
+.bank-select input { width:17px; height:17px; accent-color:#9a7cff; }
+.bank-question-copy { flex:1; min-width:0; }
+.bank-question .inline-actions { flex-wrap:wrap; }
+@media (max-width:560px) {
+  .bank-bulk-tools { align-items:stretch; }
+  .bank-bulk-tools > * { flex:1 1 100%; }
+  .bank-question .inline-actions { width:100%; }
+}
