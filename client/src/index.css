@@ -468,3 +468,23 @@ input:focus,select:focus { border-color:#c7f36b; box-shadow:0 0 0 3px rgba(199,2
 @keyframes winner-glow { 0%,100% { box-shadow:0 0 0 rgba(199,243,107,0); } 50% { box-shadow:0 0 28px rgba(199,243,107,.17); } }
 @keyframes medal-pop { 0% { transform:scale(.3) rotate(-25deg); } 75% { transform:scale(1.3) rotate(9deg); } 100% { transform:scale(1) rotate(0); } }
 @media(max-width:560px) { .reaction-result { padding:19px 13px; }.reaction-result>strong { font-size:16px; }.reaction-result .player-avatar { width:64px; height:64px; } }
+
+
+/* Live host progress, final countdown, optional audio and animated rank changes */
+.sound-toggle { border:1px solid rgba(199,243,107,.3); border-radius:999px; padding:8px 12px; color:#d7eaa2; background:rgba(199,243,107,.08); font-size:11px; font-weight:700; cursor:pointer; }
+.sound-toggle:hover { background:rgba(199,243,107,.16); }
+.countdown-clock { display:inline-flex; min-width:48px; justify-content:center; transition:color .2s,transform .2s; }
+.countdown-urgent { color:#ff9b8f!important; transform:scale(1.13); animation:countdown-pulse .72s ease-in-out infinite; text-shadow:0 0 18px rgba(255,120,110,.35); }
+@keyframes countdown-pulse { 0%,100% { transform:scale(1.05); } 50% { transform:scale(1.22); } }
+.host-live-progress { display:grid; gap:9px; margin:18px 0 4px; padding:14px 16px; border:1px solid rgba(131,197,255,.2); border-radius:13px; background:rgba(131,197,255,.055); text-align:left; }
+.host-progress-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.host-progress-heading strong { color:#a9d8ff; font-size:10px; letter-spacing:1px; }
+.host-progress-heading span { color:#fff; font-size:13px; font-weight:800; font-variant-numeric:tabular-nums; }
+.host-progress-track { height:9px; overflow:hidden; border-radius:20px; background:rgba(255,255,255,.1); }
+.host-progress-track>span { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,#83c5ff,#c7f36b); transition:width .35s cubic-bezier(.2,.8,.2,1); }
+.host-live-progress small { color:#aeb0c7; font-size:10px; }
+.leader-row { transition:transform .42s cubic-bezier(.2,.8,.2,1),background .35s,box-shadow .35s; }
+.leader-row.rank-up { transform:translateX(5px) scale(1.012); background:rgba(199,243,107,.09); box-shadow:inset 3px 0 #c7f36b; }
+.leader-row.rank-down { animation:rank-drop .55s ease both; background:rgba(255,173,116,.07); }
+@keyframes rank-drop { 0% { transform:translateY(-8px); } 55% { transform:translateY(3px); } 100% { transform:translateY(0); } }
+@media(max-width:560px) { .sound-toggle { padding:7px 9px; font-size:10px; }.host-progress-heading { align-items:flex-start; flex-direction:column; gap:5px; } }
