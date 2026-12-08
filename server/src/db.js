@@ -118,6 +118,20 @@ export async function initialiseDatabase() {
     ALTER TABLE game_players ADD COLUMN IF NOT EXISTS best_streak INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE game_players ADD COLUMN IF NOT EXISTS correct_answers INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE game_players ADD COLUMN IF NOT EXISTS total_answers INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE IF NOT EXISTS question_bank (
+      id BIGSERIAL PRIMARY KEY,
+      category VARCHAR(80) NOT NULL DEFAULT 'General',
+      difficulty VARCHAR(12) NOT NULL DEFAULT 'medium',
+      question_type VARCHAR(24) NOT NULL,
+      question_data JSONB NOT NULL,
+      source_question_id BIGINT REFERENCES questions(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_question_bank_filters
+      ON question_bank(category, difficulty, question_type);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_question_bank_source
+      ON question_bank(source_question_id) WHERE source_question_id IS NOT NULL;
+
     CREATE TABLE IF NOT EXISTS question_media (
       id BIGSERIAL PRIMARY KEY,
       mime_type VARCHAR(80) NOT NULL,
