@@ -80,6 +80,7 @@ async function startQuestion(io, room) {
     ...payload,
     ends_at: room.questionStartedAt + question.time_limit * 1000
   });
+  io.to(room.pin).emit("answer-progress", { answered_count: 0, player_count: room.players.size });
   clearTimeout(room.timer);
   room.timer = setTimeout(() => revealResults(io, room), question.time_limit * 1000);
 }
@@ -363,6 +364,7 @@ export function registerGameSockets(io) {
         player.correctAnswers = Number(updated.rows[0].correct_answers);
         player.totalAnswers = Number(updated.rows[0].total_answers);
         room.answers.set(socket.id, { selected, response, isCorrect, pointsAwarded, basePoints: evaluated.pointsAwarded, streakBonus, currentStreak: nextStreak, bestStreak: player.bestStreak });
+        io.to(room.pin).emit("answer-progress", { answered_count: room.answers.size, player_count: room.players.size });
         callback({ ok: true });
         socket.emit("answer-locked", { submitted: true });
       } catch (error) {
