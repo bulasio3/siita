@@ -75,6 +75,49 @@ router.post("/", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get("/question-bank", async (req, res, next) => {
+  try {
+    const category = String(req.query.category || "").trim();
+    const difficulty = String(req.query.difficulty || "").trim();
+    const questionType = String(req.query.type || "").trim();
+    const search = String(req.query.search || "").trim();
+    const result = await query(
+      `SELECT id, category, difficulty, question_type, question_data, created_at
+       FROM question_bank
+       WHERE ($1='' OR category=$1)
+         AND ($2='' OR difficulty=$2)
+         AND ($3='' OR question_type=$3)
+         AND ($4='' OR question_data->>'question_text' ILIKE '%' || $4 || '%')
+       ORDER BY created_at DESC
+       LIMIT 250`,
+      [category, difficulty, questionType, search]
+    );
+    const categories = await query("SELECT DISTINCT category FROM question_bank ORDER BY category");
+    res.json({ questions: result.rows, categories: categories.rows.map((row) => row.category) });
+  } catch (error) { next(error); }
+});
+
+router.post("/question-bank", async (req, res, next) => {
+  try {
+    const sourceId = Number(req.body.question_id);
+    const category = String(req.body.category || "General").trim();
+    if (!Number.isInteger(sourceId) || sourceId < 1) return res.status(400).json({ message: "Choose a valid question to save." });
+    if (!category || category.length > 80) return res.status(400).json({ message: "Category must be between 1 and 80 characters." });
+    const source = await query("SELECT * FROM questions WHERE id=$1", [sourceId]);
+    if (!source.rows[0]) return res.status(404).json({ message: "Question not found." });
+    const question = source.rows[0];
+    const saved = await query(
+      `INSERT INTO question_bank (category,difficulty,question_type,question_data,source_question_id)
+       VALUES ($1,$2,$3,$4::jsonb,$5) RETURNING id,category,difficulty,question_type`,
+      [category, question.difficulty || "medium", question.question_type || "multiple_choice", JSON.stringify(question), sourceId]
+    );
+    res.status(201).json({ question: saved.rows[0], message: "Question saved to your question bank." });
+  } catch (error) {
+    if (error.code === "23505") return res.status(409).json({ message: "This question is already in your question bank." });
+    next(error);
+  }
+});
+
 router.get("/:id", async (req, res, next) => {
   try {
     const quizResult = await query("SELECT * FROM quizzes WHERE id = $1", [req.params.id]);
@@ -287,6 +330,39 @@ router.post("/:id/import", handleQuestionFile, async (req, res, next) => {
     } catch (error) { await client.query("ROLLBACK"); throw error; }
     finally { client.release(); }
     res.status(201).json({ imported: valid.length, skipped: rows.length - valid.length, message: `${valid.length} questions imported successfully.` });
+  } catch (error) { next(error); }
+});
+
+router.post("/:id/questions/from-bank/:bankId", async (req, res, next) => {
+  try {
+    const quiz = await query("SELECT id FROM quizzes WHERE id=$1", [req.params.id]);
+    if (!quiz.rows[0]) return res.status(404).json({ message: "Quiz not found." });
+    const bank = await query("SELECT question_data FROM question_bank WHERE id=$1", [req.params.bankId]);
+    if (!bank.rows[0]) return res.status(404).json({ message: "Question bank item not found." });
+    const source = bank.rows[0].question_data;
+    const prepared = prepareQuestion({
+      question_text: source.question_text,
+      question_type: source.question_type,
+      option_a: source.option_a, option_b: source.option_b, option_c: source.option_c, option_d: source.option_d,
+      correct_option: source.correct_option, time_limit: source.time_limit, points: source.points,
+      image_url: source.image_url, slider_min: source.slider_min, slider_max: source.slider_max,
+      correct_value: source.correct_value, pin_x: source.pin_x, pin_y: source.pin_y,
+      difficulty: source.difficulty, explanation: source.explanation, accepted_answers: source.accepted_answers
+    });
+    if (prepared.error) return res.status(400).json({ message: prepared.error });
+    const q = prepared.value;
+    const position = await query("SELECT COALESCE(MAX(position),0)+1 AS next_position FROM questions WHERE quiz_id=$1", [req.params.id]);
+    const result = await query(
+      `INSERT INTO questions
+       (quiz_id,question_text,option_a,option_b,option_c,option_d,correct_option,time_limit,points,position,
+        question_type,image_url,slider_min,slider_max,correct_value,pin_x,pin_y,difficulty,explanation,accepted_answers)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
+      [req.params.id,q.questionText,q.optionA,q.optionB,q.optionC,q.optionD,q.correctOption,q.timeLimit,q.points,
+       position.rows[0].next_position,q.questionType,q.imageUrl,q.sliderMin,q.sliderMax,q.correctValue,q.pinX,q.pinY,
+       q.difficulty,q.explanation,JSON.stringify(q.acceptedAnswers)]
+    );
+    await query("UPDATE quizzes SET updated_at=NOW() WHERE id=$1", [req.params.id]);
+    res.status(201).json({ question: result.rows[0], message: "Question added from your bank." });
   } catch (error) { next(error); }
 });
 
