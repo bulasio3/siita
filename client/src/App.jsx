@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { io } from "socket.io-client";
 
 const API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
@@ -14,6 +14,25 @@ const request = async (path, options = {}, token) => {
   if (!response.ok) throw new Error(data.message || "Request failed.");
   return data;
 };
+
+function playUiTone(frequency = 620, duration = 0.09, volume = 0.035) {
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    const context = new AudioContextClass();
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(volume, context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + duration);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start();
+    oscillator.stop(context.currentTime + duration);
+    oscillator.onended = () => context.close();
+  } catch { /* Audio is an optional enhancement; gameplay must never depend on it. */ }
+}
 
 function Brand() {
   return <a className="brand" href="#" onClick={(event) => event.preventDefault()}><span className="brand-mark">S</span><span>siita<span className="brand-dot">.</span></span></a>;
@@ -47,6 +66,8 @@ function App() {
   const [answerFeedback, setAnswerFeedback] = useState(null);
   const [personalResult, setPersonalResult] = useState(null);
   const [secondsLeft, setSecondsLeft] = useState(15);
+  const [answerProgress, setAnswerProgress] = useState({ answered_count: 0, player_count: 0 });
+  const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem("siita_sound") !== "off");
   const [playerTitle, setPlayerTitle] = useState("");
   const [showAnswerText, setShowAnswerText] = useState(true);
   const [sliderAnswer, setSliderAnswer] = useState(50);
@@ -118,8 +139,9 @@ function App() {
     socket.on("connect", onConnect);
     socket.connect();
     const onLobby = (data) => setPlayers(data.players || []);
+    const onAnswerProgress = (data) => setAnswerProgress(data || { answered_count: 0, player_count: 0 });
     const onQuestion = (data) => {
-      setCurrentQuestion(data); setGameResults(null); setAnswerLocked(false);
+      setCurrentQuestion(data); setAnswerProgress({ answered_count: 0, player_count: players.length }); setGameResults(null); setAnswerLocked(false);
       setAnswerFeedback(null); setPersonalResult(null); setSecondsLeft(data.time_limit); setSliderAnswer((Number(data.slider_min) + Number(data.slider_max)) / 2); setPinSelection(null); setShortAnswer("");
       setView((old) => old.startsWith("player") ? "player-question" : "host-question");
     };
@@ -128,18 +150,27 @@ function App() {
       setView((old) => old.startsWith("player") ? "player-results" : "host-results");
     };
     const onFinished = (data) => {
-      setLeaderboard(data.leaderboard || []); setView((old) => old.startsWith("player") ? "player-podium" : "host-podium");
+      setLeaderboard(data.leaderboard || []);
+      if (localStorage.getItem("siita_sound") !== "off") { playUiTone(660, 0.16); playUiTone(880, 0.22); }
+      setView((old) => old.startsWith("player") ? "player-podium" : "host-podium");
     };
-    const onLocked = (data) => { setAnswerLocked(true); setAnswerFeedback(data); };
-    const onPersonalResult = (data) => setPersonalResult(data);
+    const onLocked = (data) => {
+      setAnswerLocked(true); setAnswerFeedback(data);
+      if (localStorage.getItem("siita_sound") !== "off") playUiTone(520, 0.1);
+    };
+    const onPersonalResult = (data) => {
+      setPersonalResult(data);
+      if (localStorage.getItem("siita_sound") !== "off") playUiTone(data.is_correct ? 880 : 260, data.is_correct ? 0.16 : 0.2);
+    };
     socket.on("lobby-updated", onLobby);
+    socket.on("answer-progress", onAnswerProgress);
     socket.on("question-started", onQuestion);
     socket.on("question-results", onResults);
     socket.on("game-finished", onFinished);
     socket.on("answer-locked", onLocked);
     socket.on("personal-answer-result", onPersonalResult);
     return () => {
-      socket.off("lobby-updated", onLobby); socket.off("question-started", onQuestion);
+      socket.off("lobby-updated", onLobby); socket.off("answer-progress", onAnswerProgress); socket.off("question-started", onQuestion);
       socket.off("question-results", onResults); socket.off("game-finished", onFinished);
       socket.off("answer-locked", onLocked); socket.off("personal-answer-result", onPersonalResult);
       socket.off("connect_error", onConnectError); socket.off("connect", onConnect);
@@ -155,6 +186,20 @@ function App() {
     }, 200);
     return () => clearInterval(timer);
   }, [currentQuestion, view]);
+
+  useEffect(() => {
+    if (!soundEnabled || !["host-question", "player-question"].includes(view) || secondsLeft < 1 || secondsLeft > 5) return;
+    playUiTone(secondsLeft === 1 ? 880 : 540 + secondsLeft * 35, secondsLeft === 1 ? 0.16 : 0.07, 0.028);
+  }, [secondsLeft, view, soundEnabled]);
+
+  const toggleSound = () => {
+    setSoundEnabled((enabled) => {
+      const next = !enabled;
+      localStorage.setItem("siita_sound", next ? "on" : "off");
+      if (next) playUiTone(720, 0.1);
+      return next;
+    });
+  };
 
   const loadQuizzes = async (authToken = token) => {
     const data = await request("/api/quizzes", {}, authToken);
@@ -454,7 +499,7 @@ function App() {
   return (
     <main className="app-shell">
       <header className="app-header"><Brand /><div className="header-actions">
-        {view === "home" ? <span className="header-caption">PLAY • THINK • WIN</span> : view.startsWith("admin") || view === "history" || view === "history-detail" || view === "quiz-editor" ? <span className="header-caption">ADMIN PORTAL</span> : canNavigateHome ? <button className="text-button" onClick={backHome}>← Home</button> : <span className="header-caption">GAME IN PROGRESS</span>}
+        {view === "home" ? <span className="header-caption">PLAY • THINK • WIN</span> : view.startsWith("admin") || view === "history" || view === "history-detail" || view === "quiz-editor" ? <span className="header-caption">ADMIN PORTAL</span> : canNavigateHome ? <button className="text-button" onClick={backHome}>← Home</button> : <><button className="sound-toggle" type="button" onClick={toggleSound} aria-pressed={soundEnabled}>{soundEnabled ? "♫ Sound on" : "♫ Sound off"}</button><span className="header-caption">GAME IN PROGRESS</span></>}
       </div></header>
 
       {view === "home" && <><section className="hero">
@@ -496,7 +541,7 @@ function App() {
 
       {view === "host-lobby" && <section className="center-stage"><div className="surface-card game-card"><div className="eyebrow">YOUR GAME IS READY</div><h2>Share the PIN.</h2><p>{activeQuiz?.title}</p><div className="pin-display">{gamePin}</div><div className="join-qr-panel"><div className="join-qr-frame"><img src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=12&data=${encodeURIComponent(`${window.location.origin}/?pin=${gamePin}`)}`} alt="QR code to join this Siita game" /></div><div className="join-qr-copy"><strong>Scan to join</strong><p>Players can scan this code with their phone camera. Siita will open with the game PIN already filled in.</p><a href={`https://siita-five.vercel.app/?pin=${gamePin}`} target="_blank" rel="noreferrer">Open player join page ↗</a></div></div><p className="muted">Or visit Siita and enter the six-digit PIN manually.</p><div className="player-chips">{players.map((p)=><span className="lobby-player-chip" key={p.id}><PlayerAvatar avatarId={p.avatar_id}/>{p.nickname}{p.connected === false ? " · reconnecting" : ""}</span>)}{!players.length && <span>Waiting for players…</span>}</div><div className="game-card-footer"><span>{players.length} players joined</span><div className="inline-actions"><button className="secondary-button" onClick={endGame}>Cancel room</button><button className="primary-button" onClick={startGame} disabled={!players.length}>Start game →</button></div></div>{message && <p className="notice">{message}</p>}</div></section>}
 
-      {["host-question","player-question"].includes(view) && currentQuestion && <section className="center-stage"><div className="surface-card live-question-card"><div className="live-question-top"><span>QUESTION {currentQuestion.question_number} / {currentQuestion.total_questions}</span><strong>{secondsLeft}s</strong></div><div className="timer-track"><span style={{width:`${Math.max(0,secondsLeft/currentQuestion.time_limit*100)}%`}}/></div><h2>{currentQuestion.question_text}</h2><div className="question-meta"><span>{(currentQuestion.difficulty||"medium").toUpperCase()}</span><span>{currentQuestion.points} points</span></div>{currentQuestion.image_url && currentQuestion.question_type!=="pin" && <img className="question-image" src={(currentQuestion.image_url.startsWith("/") ? API+currentQuestion.image_url : currentQuestion.image_url)} alt="Question visual"/>}{currentQuestion.question_type==="slider" ? <div className="live-slider"><div className="slider-range-labels"><span>{currentQuestion.slider_min}</span><strong>{view==="player-question" ? sliderAnswer : "Make your best estimate"}</strong><span>{currentQuestion.slider_max}</span></div>{view==="player-question" ? <><input className="answer-slider" type="range" min={currentQuestion.slider_min} max={currentQuestion.slider_max} step={(currentQuestion.slider_max-currentQuestion.slider_min)/100 || 1} value={sliderAnswer} disabled={answerLocked || secondsLeft===0} onChange={(e)=>setSliderAnswer(Number(e.target.value))}/><button className="primary-button" disabled={answerLocked || secondsLeft===0} onClick={()=>submitAnswer({value:sliderAnswer})}>{answerLocked ? "Answer locked" : "Lock my estimate"}</button></> : <div className="host-slider-track"><span>Players are estimating a value between {currentQuestion.slider_min} and {currentQuestion.slider_max}.</span></div>}</div>: currentQuestion.question_type==="short_answer" ? <div className="live-slider"><label>YOUR ANSWER<input maxLength="160" value={shortAnswer} disabled={answerLocked || secondsLeft===0} onChange={(e)=>setShortAnswer(e.target.value)} placeholder="Type your answer"/></label><button className="primary-button" disabled={!shortAnswer.trim() || answerLocked || secondsLeft===0} onClick={()=>submitAnswer({text:shortAnswer})}>{answerLocked ? "Answer locked" : "Submit answer"}</button></div>: currentQuestion.question_type==="pin" ? <div className="pin-question"><div className="pin-image-wrap" onClick={view==="player-question" ? setPlayerPin : undefined}><img src={currentQuestion.image_url.startsWith("/") ? API+currentQuestion.image_url : currentQuestion.image_url} alt="Pin the correct location"/>{pinSelection && view==="player-question" && <span className="pin-marker" style={{left:pinSelection.x+"%",top:pinSelection.y+"%"}}>📍</span>}</div>{view==="player-question" ? <><p className="muted">{pinSelection ? "Pin placed. You can tap the image again to move it." : "Tap the image to place your pin."}</p><button className="primary-button" disabled={!pinSelection || answerLocked || secondsLeft===0} onClick={()=>submitAnswer(pinSelection)}>{answerLocked ? "Pin locked" : "Submit pin"}</button></> : <p className="muted">Players tap the image to place their pin.</p>}</div>: <div className={"live-options " + (view==="player-question" || !showAnswerText ? "colors-only" : "")}>{currentQuestion.options.map((option,index)=><button key={option.key} disabled={view==="host-question" || answerLocked || secondsLeft===0} className={"live-option option-" + "abcd"[index]} onClick={()=>submitAnswer({option:option.key})}><b>{view==="player-question" && currentQuestion.question_type!=="true_false" ? ["▲","◆","●","■"][index] : option.key}</b>{(view==="host-question" && showAnswerText) || currentQuestion.question_type==="true_false" ? <span>{option.text}</span> : null}</button>)}</div>}{view==="host-question" ? <div className="game-card-footer"><span>{players.length} players in room</span><button className="secondary-button" onClick={endGame}>End game</button></div> : <p className="answer-status">{answerLocked ? <><strong>Answer submitted.</strong><span>Your answer is locked. The correct answer will be revealed when the timer ends.</span></> : secondsLeft===0 ? "Time is up! The answer will be revealed shortly." : "Choose your answer before time runs out."}</p>}</div></section>}
+      {["host-question","player-question"].includes(view) && currentQuestion && <section className="center-stage"><div className="surface-card live-question-card"><div className="live-question-top"><span>QUESTION {currentQuestion.question_number} / {currentQuestion.total_questions}</span><strong className={secondsLeft <= 5 ? "countdown-clock countdown-urgent" : "countdown-clock"}>{secondsLeft}s</strong></div><div className="timer-track"><span style={{width:`${Math.max(0,secondsLeft/currentQuestion.time_limit*100)}%`}}/></div><h2>{currentQuestion.question_text}</h2><div className="question-meta"><span>{(currentQuestion.difficulty||"medium").toUpperCase()}</span><span>{currentQuestion.points} points</span></div>{currentQuestion.image_url && currentQuestion.question_type!=="pin" && <img className="question-image" src={(currentQuestion.image_url.startsWith("/") ? API+currentQuestion.image_url : currentQuestion.image_url)} alt="Question visual"/>}{currentQuestion.question_type==="slider" ? <div className="live-slider"><div className="slider-range-labels"><span>{currentQuestion.slider_min}</span><strong>{view==="player-question" ? sliderAnswer : "Make your best estimate"}</strong><span>{currentQuestion.slider_max}</span></div>{view==="player-question" ? <><input className="answer-slider" type="range" min={currentQuestion.slider_min} max={currentQuestion.slider_max} step={(currentQuestion.slider_max-currentQuestion.slider_min)/100 || 1} value={sliderAnswer} disabled={answerLocked || secondsLeft===0} onChange={(e)=>setSliderAnswer(Number(e.target.value))}/><button className="primary-button" disabled={answerLocked || secondsLeft===0} onClick={()=>submitAnswer({value:sliderAnswer})}>{answerLocked ? "Answer locked" : "Lock my estimate"}</button></> : <div className="host-slider-track"><span>Players are estimating a value between {currentQuestion.slider_min} and {currentQuestion.slider_max}.</span></div>}</div>: currentQuestion.question_type==="short_answer" ? <div className="live-slider"><label>YOUR ANSWER<input maxLength="160" value={shortAnswer} disabled={answerLocked || secondsLeft===0} onChange={(e)=>setShortAnswer(e.target.value)} placeholder="Type your answer"/></label><button className="primary-button" disabled={!shortAnswer.trim() || answerLocked || secondsLeft===0} onClick={()=>submitAnswer({text:shortAnswer})}>{answerLocked ? "Answer locked" : "Submit answer"}</button></div>: currentQuestion.question_type==="pin" ? <div className="pin-question"><div className="pin-image-wrap" onClick={view==="player-question" ? setPlayerPin : undefined}><img src={currentQuestion.image_url.startsWith("/") ? API+currentQuestion.image_url : currentQuestion.image_url} alt="Pin the correct location"/>{pinSelection && view==="player-question" && <span className="pin-marker" style={{left:pinSelection.x+"%",top:pinSelection.y+"%"}}>📍</span>}</div>{view==="player-question" ? <><p className="muted">{pinSelection ? "Pin placed. You can tap the image again to move it." : "Tap the image to place your pin."}</p><button className="primary-button" disabled={!pinSelection || answerLocked || secondsLeft===0} onClick={()=>submitAnswer(pinSelection)}>{answerLocked ? "Pin locked" : "Submit pin"}</button></> : <p className="muted">Players tap the image to place their pin.</p>}</div>: <div className={"live-options " + (view==="player-question" || !showAnswerText ? "colors-only" : "")}>{currentQuestion.options.map((option,index)=><button key={option.key} disabled={view==="host-question" || answerLocked || secondsLeft===0} className={"live-option option-" + "abcd"[index]} onClick={()=>submitAnswer({option:option.key})}><b>{view==="player-question" && currentQuestion.question_type!=="true_false" ? ["▲","◆","●","■"][index] : option.key}</b>{(view==="host-question" && showAnswerText) || currentQuestion.question_type==="true_false" ? <span>{option.text}</span> : null}</button>)}</div>}{view==="host-question" ? <><div className="host-live-progress"><div className="host-progress-heading"><strong>LIVE ANSWER PROGRESS</strong><span>{answerProgress.answered_count} / {answerProgress.player_count || players.length} answered</span></div><div className="host-progress-track"><span style={{width:((answerProgress.player_count || players.length) ? (answerProgress.answered_count/(answerProgress.player_count || players.length))*100 : 0)+"%"}}/></div><small>{Math.max(0,(answerProgress.player_count || players.length)-answerProgress.answered_count)} players still thinking · answers stay hidden until time runs out</small></div><div className="game-card-footer"><span>{players.length} players in room</span><button className="secondary-button" onClick={endGame}>End game</button></div></> : <p className="answer-status">{answerLocked ? <><strong>Answer submitted.</strong><span>Your answer is locked. The correct answer will be revealed when the timer ends.</span></> : secondsLeft===0 ? "Time is up! The answer will be revealed shortly." : "Choose your answer before time runs out."}</p>}</div></section>}
 
       {["host-results","player-results"].includes(view) && <section className="center-stage"><div className="surface-card game-card"><div className="eyebrow">QUESTION RESULTS</div><h2>{gameResults?.question_type==="slider" ? "The correct value was "+gameResults?.correct_value+"." : gameResults?.question_type==="pin" ? "Here was the correct location." : gameResults?.question_type==="true_false" ? "The correct answer was "+(gameResults?.correct_option==="T"?"True":"False")+"." : gameResults?.question_type==="short_answer" ? "Accepted answer: "+(gameResults?.accepted_answers?.[0]||"") : "The correct answer was "+gameResults?.correct_option+"."}</h2>{gameResults?.explanation && <p className="answer-explanation"><strong>Why?</strong> {gameResults.explanation}</p>}{view==="player-results" && personalResult && <div className={"personal-score-result reaction-result "+(personalResult.is_correct ? "reaction-correct" : "reaction-wrong")} aria-live="polite"><div className="reaction-burst" aria-hidden="true"><i>✦</i><i>✧</i><i>●</i><i>✦</i><i>◆</i></div><PlayerAvatar avatarId={avatarId} size="large" reaction={personalResult.is_correct ? "happy" : "oops"}/><strong>{personalResult.is_correct ? "Brilliant! You got it!" : "So close! Keep going!"}</strong><span>+{Number(personalResult.points_awarded).toLocaleString()} points</span>{personalResult.streak_bonus > 0 && <b>🔥 +{Number(personalResult.streak_bonus).toLocaleString()} streak bonus</b>}<small>{personalResult.is_correct ? "That answer was spot on." : "Every question is another chance to climb."}</small><small>Current streak: {personalResult.current_streak} · Best streak: {personalResult.best_streak}</small></div>}{gameResults?.question_type==="pin" && gameResults?.image_url && <div className="pin-image-wrap result-pin-image"><img src={gameResults.image_url.startsWith("/") ? API+gameResults.image_url : gameResults.image_url} alt="Correct location"/><span className="pin-marker correct-pin" style={{left:gameResults.pin_x+"%",top:gameResults.pin_y+"%"}}>📍</span></div>}<p>{gameResults?.correct_count} of {gameResults?.player_count} players got it right.</p><Leaderboard rows={leaderboardRows}/>{view==="host-results" ? <button className="primary-button" onClick={nextQuestion}>Next question →</button> : <p className="muted">Waiting for the host to continue…</p>}</div></section>}
 
@@ -514,7 +559,23 @@ function PlayerAvatar({ avatarId, size = "normal", reaction = "" }) {
 }
 
 function Leaderboard({ rows }) {
-  return <div className="leaderboard">{rows.map((row,index)=><div className="leader-row" key={row.id}><span className="leader-rank">{index===0?"👑":index+1}</span><PlayerAvatar avatarId={row.avatar_id}/><strong>{row.nickname}</strong><span>{row.score.toLocaleString()} pts{row.current_streak ? " · 🔥 "+row.current_streak+" in a row" : ""}{row.best_streak ? " · Best "+row.best_streak : ""}{row.total_answers ? " · "+Math.round((row.correct_answers/row.total_answers)*100)+"% accuracy" : ""}</span></div>)}</div>;
+  const previousRanks = useRef(new Map());
+  const [movement, setMovement] = useState({});
+  useEffect(() => {
+    const nextRanks = new Map(rows.map((row, index) => [String(row.id), index + 1]));
+    const changes = {};
+    nextRanks.forEach((rank, id) => {
+      const previous = previousRanks.current.get(id);
+      if (previous && previous !== rank) changes[id] = rank < previous ? "rank-up" : "rank-down";
+    });
+    previousRanks.current = nextRanks;
+    if (Object.keys(changes).length) {
+      setMovement(changes);
+      const timer = setTimeout(() => setMovement({}), 1700);
+      return () => clearTimeout(timer);
+    }
+  }, [rows]);
+  return <div className="leaderboard">{rows.map((row,index)=><div className={"leader-row "+(movement[String(row.id)] || "")} key={row.id}><span className="leader-rank">{index===0?"👑":index+1}</span><PlayerAvatar avatarId={row.avatar_id}/><strong>{row.nickname}</strong><span>{row.score.toLocaleString()} pts{row.current_streak ? " · 🔥 "+row.current_streak+" in a row" : ""}{row.best_streak ? " · Best "+row.best_streak : ""}{row.total_answers ? " · "+Math.round((row.correct_answers/row.total_answers)*100)+"% accuracy" : ""}</span></div>)}</div>;
 }
 
 export default App;
