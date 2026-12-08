@@ -97,6 +97,24 @@ router.get("/question-bank", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.patch("/question-bank/:bankId", async (req, res, next) => {
+  try {
+    const category = String(req.body.category || "").trim();
+    if (!category || category.length > 80) return res.status(400).json({ message: "Category must be between 1 and 80 characters." });
+    const result = await query("UPDATE question_bank SET category=$1 WHERE id=$2 RETURNING id,category,difficulty,question_type,question_data,created_at", [category, req.params.bankId]);
+    if (!result.rows[0]) return res.status(404).json({ message: "Question bank item not found." });
+    res.json({ question: result.rows[0], message: "Question category updated." });
+  } catch (error) { next(error); }
+});
+
+router.delete("/question-bank/:bankId", async (req, res, next) => {
+  try {
+    const result = await query("DELETE FROM question_bank WHERE id=$1 RETURNING id", [req.params.bankId]);
+    if (!result.rows[0]) return res.status(404).json({ message: "Question bank item not found." });
+    res.json({ message: "Question removed from your bank." });
+  } catch (error) { next(error); }
+});
+
 router.post("/question-bank", async (req, res, next) => {
   try {
     const sourceId = Number(req.body.question_id);
@@ -331,6 +349,54 @@ router.post("/:id/import", handleQuestionFile, async (req, res, next) => {
     finally { client.release(); }
     res.status(201).json({ imported: valid.length, skipped: rows.length - valid.length, message: `${valid.length} questions imported successfully.` });
   } catch (error) { next(error); }
+});
+
+router.post("/:id/questions/from-bank/bulk", async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    const ids = Array.isArray(req.body.bank_ids) ? req.body.bank_ids.map(Number) : [];
+    if (!ids.length || ids.length > 100 || ids.some((id) => !Number.isInteger(id) || id < 1) || new Set(ids).size !== ids.length) {
+      return res.status(400).json({ message: "Select between 1 and 100 unique bank questions." });
+    }
+    const quiz = await client.query("SELECT id FROM quizzes WHERE id=$1", [req.params.id]);
+    if (!quiz.rows[0]) return res.status(404).json({ message: "Quiz not found." });
+    const bank = await client.query("SELECT id,question_data FROM question_bank WHERE id=ANY($1::bigint[])", [ids]);
+    const byId = new Map(bank.rows.map((row) => [Number(row.id), row]));
+    if (ids.some((id) => !byId.has(id))) return res.status(404).json({ message: "One or more selected bank questions no longer exist. Refresh the bank and try again." });
+    const position = await client.query("SELECT COALESCE(MAX(position),0) AS max_position FROM questions WHERE quiz_id=$1", [req.params.id]);
+    let nextPosition = Number(position.rows[0].max_position) + 1;
+    const inserted = [];
+    await client.query("BEGIN");
+    for (const id of ids) {
+      const source = byId.get(id).question_data;
+      const prepared = prepareQuestion({
+        question_text: source.question_text, question_type: source.question_type,
+        option_a: source.option_a, option_b: source.option_b, option_c: source.option_c, option_d: source.option_d,
+        correct_option: source.correct_option, time_limit: source.time_limit, points: source.points,
+        image_url: source.image_url, slider_min: source.slider_min, slider_max: source.slider_max,
+        correct_value: source.correct_value, pin_x: source.pin_x, pin_y: source.pin_y,
+        difficulty: source.difficulty, explanation: source.explanation, accepted_answers: source.accepted_answers
+      });
+      if (prepared.error) throw new Error(`A saved question is no longer valid: ${prepared.error}`);
+      const q = prepared.value;
+      const result = await client.query(
+        `INSERT INTO questions
+         (quiz_id,question_text,option_a,option_b,option_c,option_d,correct_option,time_limit,points,position,
+          question_type,image_url,slider_min,slider_max,correct_value,pin_x,pin_y,difficulty,explanation,accepted_answers)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
+        [req.params.id,q.questionText,q.optionA,q.optionB,q.optionC,q.optionD,q.correctOption,q.timeLimit,q.points,
+         nextPosition++,q.questionType,q.imageUrl,q.sliderMin,q.sliderMax,q.correctValue,q.pinX,q.pinY,q.difficulty,
+         q.explanation,JSON.stringify(q.acceptedAnswers)]
+      );
+      inserted.push(result.rows[0]);
+    }
+    await client.query("UPDATE quizzes SET updated_at=NOW() WHERE id=$1", [req.params.id]);
+    await client.query("COMMIT");
+    res.status(201).json({ questions: inserted, message: `${inserted.length} questions added to this quiz.` });
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch {}
+    next(error);
+  } finally { client.release(); }
 });
 
 router.post("/:id/questions/from-bank/:bankId", async (req, res, next) => {
