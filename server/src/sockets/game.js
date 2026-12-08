@@ -9,7 +9,7 @@ const hashReconnectToken = (token) => createHash("sha256").update(token).digest(
 
 function publicPlayers(room) {
   return [...room.players.values()]
-    .map(({ id, nickname, score, connected, currentStreak, bestStreak, correctAnswers, totalAnswers }) => ({ id, nickname, score, connected: connected !== false, current_streak: currentStreak || 0, best_streak: bestStreak || 0, correct_answers: correctAnswers || 0, total_answers: totalAnswers || 0 }))
+    .map(({ id, nickname, avatarId, score, connected, currentStreak, bestStreak, correctAnswers, totalAnswers }) => ({ id, nickname, avatar_id: avatarId || "fox", score, connected: connected !== false, current_streak: currentStreak || 0, best_streak: bestStreak || 0, correct_answers: correctAnswers || 0, total_answers: totalAnswers || 0 }))
     .sort((a, b) => b.score - a.score);
 }
 
@@ -208,9 +208,11 @@ export function registerGameSockets(io) {
       }
     });
 
-    socket.on("player-join-game", async ({ pin: rawPin, nickname: rawName } = {}, callback = () => {}) => {
+    socket.on("player-join-game", async ({ pin: rawPin, nickname: rawName, avatarId: rawAvatar } = {}, callback = () => {}) => {
       const pin = String(rawPin || "").trim();
       const nickname = String(rawName || "").trim().replace(/\s+/g, " ").slice(0, 24);
+      const allowedAvatars = new Set(["fox","tiger","panda","frog","robot","cat","monkey","alien","unicorn","lion","koala","chick"]);
+      const avatarId = allowedAvatars.has(rawAvatar) ? rawAvatar : "fox";
       const room = rooms.get(pin);
       if (!/^\d{6}$/.test(pin) || !room || room.phase !== "lobby") return callback({ ok: false, message: "Game PIN not found or the game has already started." });
       if (nickname.length < 2) return callback({ ok: false, message: "Choose a nickname with at least 2 characters." });
@@ -221,15 +223,15 @@ export function registerGameSockets(io) {
       try {
         const reconnectToken = makeReconnectToken();
         const result = await query(
-          "INSERT INTO game_players (session_id, nickname, socket_id, reconnect_token_hash) VALUES ($1,$2,$3,$4) RETURNING id",
-          [room.id, nickname, socket.id, hashReconnectToken(reconnectToken)]
+          "INSERT INTO game_players (session_id, nickname, avatar_id, socket_id, reconnect_token_hash) VALUES ($1,$2,$3,$4,$5) RETURNING id",
+          [room.id, nickname, avatarId, socket.id, hashReconnectToken(reconnectToken)]
         );
-        const player = { id: result.rows[0].id, nickname, score: 0, currentStreak: 0, bestStreak: 0, correctAnswers: 0, totalAnswers: 0, socketId: socket.id, connected: true, reconnectTokenHash: hashReconnectToken(reconnectToken) };
+        const player = { id: result.rows[0].id, nickname, avatarId, score: 0, currentStreak: 0, bestStreak: 0, correctAnswers: 0, totalAnswers: 0, socketId: socket.id, connected: true, reconnectTokenHash: hashReconnectToken(reconnectToken) };
         room.players.set(socket.id, player);
         socket.join(pin);
         socket.data.playerPin = pin;
         socket.data.playerId = player.id;
-        callback({ ok: true, pin, nickname, quizTitle: room.quiz.title, reconnectToken });
+        callback({ ok: true, pin, nickname, avatarId, quizTitle: room.quiz.title, reconnectToken });
         sendLobby(io, pin, room);
       } catch (error) {
         console.error("player-join-game:", error);
@@ -248,7 +250,7 @@ export function registerGameSockets(io) {
         // Let an in-flight answer finish before moving its socket-keyed answer state.
         await Promise.all([...(room.pendingAnswerWrites || [])]);
         const saved = await query(
-          "SELECT id, nickname, score, current_streak, best_streak, correct_answers, total_answers FROM game_players WHERE session_id=$1 AND reconnect_token_hash=$2",
+          "SELECT id, nickname, avatar_id, score, current_streak, best_streak, correct_answers, total_answers FROM game_players WHERE session_id=$1 AND reconnect_token_hash=$2",
           [room.id, hashReconnectToken(reconnectToken)]
         );
         const row = saved.rows[0];
@@ -265,6 +267,7 @@ export function registerGameSockets(io) {
         player.socketId = socket.id;
         player.connected = true;
         player.score = Number(row.score);
+        player.avatarId = row.avatar_id || player.avatarId || "fox";
         room.players.set(socket.id, player);
         if (room.answers.has(oldSocketId)) {
           const previousAnswer = room.answers.get(oldSocketId);
@@ -275,7 +278,7 @@ export function registerGameSockets(io) {
         socket.join(pin);
         socket.data.playerPin = pin;
         socket.data.playerId = player.id;
-        callback({ ok: true, pin, nickname: player.nickname, quizTitle: room.quiz.title, phase: room.phase });
+        callback({ ok: true, pin, nickname: player.nickname, avatarId: player.avatarId, quizTitle: room.quiz.title, phase: room.phase });
         if (room.phase === "lobby") {
           socket.emit("player-session-restored", { pin, nickname: player.nickname, quizTitle: room.quiz.title, phase: room.phase });
           sendLobby(io, pin, room);
@@ -435,7 +438,7 @@ export async function restoreActiveGames(io) {
       const [questionResult, playerResult] = await Promise.all([
         Promise.resolve({ rows: Array.isArray(session.question_snapshot) && session.question_snapshot.length ? session.question_snapshot : (await query("SELECT * FROM questions WHERE quiz_id=$1 ORDER BY position, id", [session.quiz_id])).rows }),
         query(
-          "SELECT id, nickname, score, current_streak, best_streak, correct_answers, total_answers, reconnect_token_hash FROM game_players WHERE session_id=$1 ORDER BY joined_at, id",
+          "SELECT id, nickname, avatar_id, score, current_streak, best_streak, correct_answers, total_answers, reconnect_token_hash FROM game_players WHERE session_id=$1 ORDER BY joined_at, id",
           [session.id]
         )
       ]);
@@ -450,6 +453,7 @@ export async function restoreActiveGames(io) {
         players.set(offlineSocketId, {
           id: row.id,
           nickname: row.nickname,
+          avatarId: row.avatar_id || "fox",
           score: Number(row.score), currentStreak: Number(row.current_streak), bestStreak: Number(row.best_streak), correctAnswers: Number(row.correct_answers), totalAnswers: Number(row.total_answers),
           socketId: offlineSocketId,
           connected: false,
