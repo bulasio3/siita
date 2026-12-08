@@ -231,23 +231,36 @@ router.post("/:id/import", handleQuestionFile, async (req, res, next) => {
     if (!rows.length) return res.status(400).json({ message: "The file has no question rows." });
     const normalise = (row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [String(key).trim().toLowerCase().replace(/\s+/g, "_"), value]));
     const prepared = rows.map(normalise);
-    const valid = prepared.filter((row) =>
-      String(row.question_text || row.question || "").trim() &&
-      ["a","b","c","d"].every((key) => String(row[`option_${key}`] || row[key] || "").trim()) &&
-      ["A","B","C","D"].includes(String(row.correct_option || row.correct_answer || "").trim().toUpperCase())
-    );
+    const valid = prepared.map((row) => {
+      const question = {
+        question_text: row.question_text || row.question,
+        question_type: row.question_type || "multiple_choice",
+        option_a: row.option_a || row.a, option_b: row.option_b || row.b,
+        option_c: row.option_c || row.c, option_d: row.option_d || row.d,
+        correct_option: row.correct_option || row.correct_answer,
+        image_url: row.image_url, slider_min: row.slider_min, slider_max: row.slider_max,
+        correct_value: row.correct_value, pin_x: row.pin_x, pin_y: row.pin_y,
+        accepted_answers: row.accepted_answers,
+        time_limit: row.time_limit || 15, points: row.points || 1000,
+        difficulty: row.difficulty || "medium", explanation: row.explanation || ""
+      };
+      const result = prepareQuestion(question, { defaultTime: 15 });
+      return result.error ? null : { row, question: result.value };
+    }).filter(Boolean);
     if (!valid.length) return res.status(400).json({ message: "No valid questions found. Use the documented column names." });
     if (req.query.preview === "true") {
       return res.json({
         valid_count: valid.length,
         skipped_count: rows.length - valid.length,
-        preview: valid.slice(0, 5).map((row) => ({
-          question_text: row.question_text || row.question,
-          option_a: row.option_a || row.a,
-          option_b: row.option_b || row.b,
-          option_c: row.option_c || row.c,
-          option_d: row.option_d || row.d,
-          correct_option: String(row.correct_option || row.correct_answer).trim().toUpperCase()
+        preview: valid.slice(0, 8).map(({ row, question }) => ({
+          question_text: question.questionText,
+          question_type: question.questionType,
+          option_a: question.optionA, option_b: question.optionB,
+          option_c: question.optionC, option_d: question.optionD,
+          correct_option: question.correctOption,
+          image_url: question.imageUrl, slider_min: question.sliderMin,
+          slider_max: question.sliderMax, correct_value: question.correctValue,
+          accepted_answers: question.acceptedAnswers
         }))
       });
     }
@@ -256,14 +269,17 @@ router.post("/:id/import", handleQuestionFile, async (req, res, next) => {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      for (const row of valid) {
+      for (const item of valid) {
         position += 1;
-        const get = (key, short) => String(row[key] ?? row[short] ?? "").trim();
-        const limit = Number(row.time_limit || 15);
+        const q = item.question;
         await client.query(
-          `INSERT INTO questions (quiz_id,question_text,option_a,option_b,option_c,option_d,correct_option,time_limit,points,position)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-          [req.params.id, get("question_text","question"), get("option_a","a"), get("option_b","b"), get("option_c","c"), get("option_d","d"), String(row.correct_option || row.correct_answer).trim().toUpperCase(), Number.isInteger(limit) && limit >= 5 && limit <= 60 ? limit : 15, 1000, position]
+          `INSERT INTO questions
+           (quiz_id,question_text,option_a,option_b,option_c,option_d,correct_option,time_limit,points,position,
+            question_type,image_url,slider_min,slider_max,correct_value,pin_x,pin_y,difficulty,explanation,accepted_answers)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+          [req.params.id,q.questionText,q.optionA,q.optionB,q.optionC,q.optionD,q.correctOption,
+           q.timeLimit,q.points,position,q.questionType,q.imageUrl,q.sliderMin,q.sliderMax,q.correctValue,
+           q.pinX,q.pinY,q.difficulty,q.explanation,JSON.stringify(q.acceptedAnswers)]
         );
       }
       await client.query("UPDATE quizzes SET updated_at=NOW() WHERE id=$1", [req.params.id]);
