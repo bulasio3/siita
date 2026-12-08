@@ -415,3 +415,29 @@ input:focus,select:focus { border-color:#c7f36b; box-shadow:0 0 0 3px rgba(199,2
 .personal-score-result span { color:#c7f36b; font:700 25px "Space Grotesk"; }
 .personal-score-result b { color:#f2bd48; font-size:12px; }
 .personal-score-result small { color:#aeb0c7; font-size:10px; }
+
+/* Siita player cartoon avatar selection and animated identity */
+.avatar-picker { display:grid; gap:10px; padding:14px; border:1px solid rgba(255,255,255,.1); border-radius:14px; background:rgba(255,255,255,.035); }
+.avatar-picker-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.avatar-picker-heading strong { color:#c7f36b; font-size:10px; letter-spacing:1px; }
+.avatar-picker-heading span,.avatar-picked { color:#aeb0c7; font-size:10px; }
+.avatar-options { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:9px; }
+.avatar-choice { display:grid; place-items:center; aspect-ratio:1; min-width:0; border:2px solid transparent; border-radius:13px; cursor:pointer; transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease; }
+.avatar-choice:hover { transform:translateY(-4px) rotate(-3deg); }
+.avatar-choice.selected { border-color:#c7f36b; box-shadow:0 0 0 3px rgba(199,243,107,.13),0 7px 18px rgba(0,0,0,.2); transform:translateY(-3px) scale(1.04); }
+.avatar-choice>span { font-size:clamp(24px,4vw,34px); filter:drop-shadow(0 3px 2px rgba(0,0,0,.16)); }
+.avatar-tone-coral { background:#ff9c8e; }.avatar-tone-orange { background:#ffbd72; }.avatar-tone-mint { background:#8de0c4; }.avatar-tone-lime { background:#c8e77b; }.avatar-tone-blue { background:#83c5ff; }.avatar-tone-pink { background:#f6a8d1; }.avatar-tone-gold { background:#f3d17c; }.avatar-tone-purple { background:#bca1ff; }.avatar-tone-violet { background:#d4a7f4; }.avatar-tone-amber { background:#f2b66f; }.avatar-tone-grey { background:#c6d1db; }.avatar-tone-yellow { background:#f5df79; }
+.avatar-picked strong { color:#fff; }
+.player-avatar { flex:0 0 auto; display:inline-grid; place-items:center; width:34px; height:34px; border:2px solid rgba(255,255,255,.75); border-radius:50%; box-shadow:0 3px 10px rgba(0,0,0,.2); animation:avatar-bob 2.8s ease-in-out infinite; }
+.player-avatar>span { font-size:21px; line-height:1; }
+.avatar-size-large { width:58px; height:58px; border-width:3px; }
+.avatar-size-large>span { font-size:36px; }
+@keyframes avatar-bob { 0%,100% { transform:translateY(0) rotate(-2deg); } 50% { transform:translateY(-3px) rotate(2deg); } }
+.lobby-player-chip { display:inline-flex!important; align-items:center; gap:7px; padding:6px 10px!important; border-radius:24px!important; }
+.lobby-player-chip .player-avatar { width:27px; height:27px; }
+.lobby-player-chip .player-avatar>span { font-size:17px; }
+.leader-row { display:flex; align-items:center; gap:10px; }
+.leader-row>strong { flex:1; min-width:70px; text-align:left; }
+.player-welcome { display:flex; align-items:center; justify-content:center; gap:12px; }
+.podium-winner .player-avatar { margin:0 auto; }
+@media(max-width:560px) { .avatar-options { grid-template-columns:repeat(4,minmax(0,1fr)); }.avatar-picker-heading { align-items:flex-start; flex-direction:column; }.leader-row { gap:7px; }.leader-row>span:last-child { max-width:42%; } }
