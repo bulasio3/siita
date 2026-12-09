@@ -15,23 +15,43 @@ const request = async (path, options = {}, token) => {
   return data;
 };
 
+let sharedAudioContext;
+
+function getUiAudioContext() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return null;
+  if (!sharedAudioContext || sharedAudioContext.state === "closed") {
+    sharedAudioContext = new AudioContextClass();
+  }
+  return sharedAudioContext;
+}
+
+function unlockUiAudio() {
+  try {
+    const context = getUiAudioContext();
+    if (context?.state === "suspended") context.resume().catch(() => {});
+  } catch { /* Audio is optional; gameplay must never depend on it. */ }
+}
+
 function playUiTone(frequency = 620, duration = 0.09, volume = 0.035) {
   try {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) return;
-    const context = new AudioContextClass();
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = "sine";
-    oscillator.frequency.value = frequency;
-    gain.gain.setValueAtTime(volume, context.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + duration);
-    oscillator.connect(gain);
-    gain.connect(context.destination);
-    oscillator.start();
-    oscillator.stop(context.currentTime + duration);
-    oscillator.onended = () => context.close();
-  } catch { /* Audio is an optional enhancement; gameplay must never depend on it. */ }
+    const context = getUiAudioContext();
+    if (!context) return;
+    const play = () => {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(volume, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + duration);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + duration);
+    };
+    if (context.state === "suspended") context.resume().then(play).catch(() => {});
+    else play();
+  } catch { /* Audio is optional; gameplay must never depend on it. */ }
 }
 
 function Brand() {
@@ -194,6 +214,17 @@ function App() {
       return () => clearTimeout(timer);
     }
   }, [leaderboard]);
+
+  useEffect(() => {
+    // Browsers require audio to be resumed from a real user gesture.
+    const unlock = () => unlockUiAudio();
+    document.addEventListener("pointerdown", unlock, { capture: true, once: true });
+    document.addEventListener("keydown", unlock, { capture: true, once: true });
+    return () => {
+      document.removeEventListener("pointerdown", unlock, true);
+      document.removeEventListener("keydown", unlock, true);
+    };
+  }, []);
 
   useEffect(() => {
     if (!currentQuestion || !["host-question", "player-question"].includes(view)) return;
