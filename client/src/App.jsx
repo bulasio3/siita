@@ -78,7 +78,10 @@ function App() {
   const [questionForm, setQuestionForm] = useState(blankQuestion);
   const [editingQuestionId, setEditingQuestionId] = useState(null);
   const [gamePin, setGamePin] = useState("");
-  const [players, setPlayers] = useState([]);\n  const [acceptingPlayers, setAcceptingPlayers] = useState(true);\n  const [gamePaused, setGamePaused] = useState(false);\n  const [announcement, setAnnouncement] = useState("");
+  const [players, setPlayers] = useState([]);
+  const [acceptingPlayers, setAcceptingPlayers] = useState(true);
+  const [gamePaused, setGamePaused] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
   const [currentQuestion, setCurrentQuestion] = useState(null);
   const [gameResults, setGameResults] = useState(null);
   const [leaderboard, setLeaderboard] = useState([]);
@@ -149,6 +152,7 @@ function App() {
             setGamePin(result.pin);
             setActiveQuiz(result.quiz);
             setShowAnswerText(result.showAnswerText !== false);
+            setAcceptingPlayers(result.acceptingPlayers !== false); setGamePaused(result.paused === true);
             setView(result.phase === "question" ? "host-question" : result.phase === "results" ? "host-results" : result.phase === "podium" ? "host-podium" : "host-lobby");
             setMessage("Your host session has been restored.");
           });
@@ -165,7 +169,8 @@ function App() {
     const onQuestion = (data) => {
       setCurrentQuestion(data); setAnswerProgress({ answered_count: 0, player_count: players.length }); setGameResults(null); setAnswerLocked(false);
       setAnswerFeedback(null); setPersonalResult(null); setSecondsLeft(data.time_limit); setSliderAnswer((Number(data.slider_min) + Number(data.slider_max)) / 2); setPinSelection(null); setShortAnswer("");
-      setGamePaused(false); setAnnouncement("");\n      setView((old) => old.startsWith("player") ? "player-question" : "host-question");
+      setGamePaused(false); setAnnouncement("");
+      setView((old) => old.startsWith("player") ? "player-question" : "host-question");
     };
     const onResults = (data) => {
       setGameResults(data); setLeaderboard(data.leaderboard || []);
@@ -180,7 +185,22 @@ function App() {
       setAnswerLocked(true); setAnswerFeedback(data);
       if (localStorage.getItem("siita_sound") !== "off") playUiTone(520, 0.1);
     };
-    const onGamePaused = (data) => {\n      setGamePaused(data.paused === true);\n      if (data.paused) setSecondsLeft(Math.max(0, Math.ceil((data.remaining_ms || 0) / 1000)));\n      else if (data.ends_at) setCurrentQuestion((current) => current ? { ...current, ends_at: data.ends_at } : current);\n    };\n    const onQuestionTimeUpdated = (data) => {\n      setCurrentQuestion((current) => current ? { ...current, ends_at: data.ends_at || current.ends_at, time_limit: data.time_limit || current.time_limit } : current);\n      if (data.paused) setSecondsLeft(Math.max(0, Math.ceil((data.remaining_ms || 0) / 1000)));\n    };\n    const onAnnouncement = (data) => setAnnouncement(data.message || "");\n    const onPlayerRemoved = (data) => {\n      localStorage.removeItem("siita_player_session");\n      setMessage(data.message || "The host removed you from this game.");\n      setView("home");\n    };\n    const onPersonalResult = (data) => {
+    const onGamePaused = (data) => {
+      setGamePaused(data.paused === true);
+      if (data.paused) setSecondsLeft(Math.max(0, Math.ceil((data.remaining_ms || 0) / 1000)));
+      else if (data.ends_at) setCurrentQuestion((current) => current ? { ...current, ends_at: data.ends_at } : current);
+    };
+    const onQuestionTimeUpdated = (data) => {
+      setCurrentQuestion((current) => current ? { ...current, ends_at: data.ends_at || current.ends_at, time_limit: data.time_limit || current.time_limit } : current);
+      if (data.paused) setSecondsLeft(Math.max(0, Math.ceil((data.remaining_ms || 0) / 1000)));
+    };
+    const onAnnouncement = (data) => setAnnouncement(data.message || "");
+    const onPlayerRemoved = (data) => {
+      localStorage.removeItem("siita_player_session");
+      setMessage(data.message || "The host removed you from this game.");
+      setView("home");
+    };
+    const onPersonalResult = (data) => {
       setPersonalResult(data);
       if (localStorage.getItem("siita_sound") !== "off") playUiTone(data.is_correct ? 880 : 260, data.is_correct ? 0.16 : 0.2);
     };
@@ -190,11 +210,17 @@ function App() {
     socket.on("question-results", onResults);
     socket.on("game-finished", onFinished);
     socket.on("answer-locked", onLocked);
-    socket.on("personal-answer-result", onPersonalResult);\n    socket.on("game-paused", onGamePaused);\n    socket.on("question-time-updated", onQuestionTimeUpdated);\n    socket.on("host-announcement", onAnnouncement);\n    socket.on("player-removed", onPlayerRemoved);
+    socket.on("personal-answer-result", onPersonalResult);
+    socket.on("game-paused", onGamePaused);
+    socket.on("question-time-updated", onQuestionTimeUpdated);
+    socket.on("host-announcement", onAnnouncement);
+    socket.on("player-removed", onPlayerRemoved);
     return () => {
       socket.off("lobby-updated", onLobby); socket.off("answer-progress", onAnswerProgress); socket.off("question-started", onQuestion);
       socket.off("question-results", onResults); socket.off("game-finished", onFinished);
-      socket.off("answer-locked", onLocked); socket.off("personal-answer-result", onPersonalResult);\n      socket.off("game-paused", onGamePaused); socket.off("question-time-updated", onQuestionTimeUpdated);\n      socket.off("host-announcement", onAnnouncement); socket.off("player-removed", onPlayerRemoved);
+      socket.off("answer-locked", onLocked); socket.off("personal-answer-result", onPersonalResult);
+      socket.off("game-paused", onGamePaused); socket.off("question-time-updated", onQuestionTimeUpdated);
+      socket.off("host-announcement", onAnnouncement); socket.off("player-removed", onPlayerRemoved);
       socket.off("connect_error", onConnectError); socket.off("connect", onConnect);
       socket.disconnect();
     };
@@ -508,7 +534,13 @@ function App() {
       localStorage.setItem("siita_host_session", JSON.stringify({ pin: result.pin, reconnectToken: result.reconnectToken }));
     });
   };
-  const startGame = () => socket.emit("host-start-game", { pin: gamePin }, (result) => { if (!result?.ok) setMessage(result?.message); });\n  const togglePause = () => socket.emit(gamePaused ? "host-resume-game" : "host-pause-game", { pin: gamePin }, (result) => { if (!result?.ok) setMessage(result?.message); });\n  const addGameTime = () => socket.emit("host-add-time", { pin: gamePin, seconds: 10 }, (result) => { if (!result?.ok) setMessage(result?.message); else setMessage("10 seconds added."); });\n  const skipQuestion = () => { if (window.confirm("Skip this question and reveal its results now?")) socket.emit("host-skip-question", { pin: gamePin }, (result) => { if (!result?.ok) setMessage(result?.message); }); };\n  const toggleJoining = () => socket.emit("host-toggle-joining", { pin: gamePin, accepting: !acceptingPlayers }, (result) => { if (!result?.ok) setMessage(result?.message); else setAcceptingPlayers(result.acceptingPlayers); });\n  const removePlayer = (player) => { if (window.confirm("Remove " + player.nickname + " from this game? Their recorded answers and score history will be preserved.")) socket.emit("host-remove-player", { pin: gamePin, playerId: player.id }, (result) => { if (!result?.ok) setMessage(result?.message); }); };\n  const sendAnnouncement = () => { const text = window.prompt("Message to display to everyone (max 180 characters):"); if (text?.trim()) socket.emit("host-announcement", { pin: gamePin, message: text }, (result) => { if (!result?.ok) setMessage(result?.message); }); };
+  const startGame = () => socket.emit("host-start-game", { pin: gamePin }, (result) => { if (!result?.ok) setMessage(result?.message); });
+  const togglePause = () => socket.emit(gamePaused ? "host-resume-game" : "host-pause-game", { pin: gamePin }, (result) => { if (!result?.ok) setMessage(result?.message); });
+  const addGameTime = () => socket.emit("host-add-time", { pin: gamePin, seconds: 10 }, (result) => { if (!result?.ok) setMessage(result?.message); else setMessage("10 seconds added."); });
+  const skipQuestion = () => { if (window.confirm("Skip this question and reveal its results now?")) socket.emit("host-skip-question", { pin: gamePin }, (result) => { if (!result?.ok) setMessage(result?.message); }); };
+  const toggleJoining = () => socket.emit("host-toggle-joining", { pin: gamePin, accepting: !acceptingPlayers }, (result) => { if (!result?.ok) setMessage(result?.message); else setAcceptingPlayers(result.acceptingPlayers); });
+  const removePlayer = (player) => { if (window.confirm("Remove " + player.nickname + " from this game? Their recorded answers and score history will be preserved.")) socket.emit("host-remove-player", { pin: gamePin, playerId: player.id }, (result) => { if (!result?.ok) setMessage(result?.message); }); };
+  const sendAnnouncement = () => { const text = window.prompt("Message to display to everyone (max 180 characters):"); if (text?.trim()) socket.emit("host-announcement", { pin: gamePin, message: text }, (result) => { if (!result?.ok) setMessage(result?.message); }); };
   const nextQuestion = () => socket.emit("host-next-question", { pin: gamePin }, (result) => { if (!result?.ok) setMessage(result?.message); });
   const endGame = () => {
     if (!window.confirm("End this game now? Everyone will see the final leaderboard.")) return;
