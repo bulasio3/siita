@@ -71,7 +71,10 @@ async function startQuestion(io, room) {
     return;
   }
   room.phase = "question";
+  room.paused = false;
+  room.pauseRemainingMs = null;
   room.questionStartedAt = Date.now();
+  room.questionEndsAt = room.questionStartedAt + question.time_limit * 1000;
   room.answers.clear();
   try {
     await query(
@@ -87,7 +90,7 @@ async function startQuestion(io, room) {
   const payload = publicQuestion(question, room.currentIndex, room.questions.length);
   io.to(room.pin).emit("question-started", {
     ...payload,
-    ends_at: room.questionStartedAt + question.time_limit * 1000
+    ends_at: room.questionEndsAt
   });
   io.to(room.pin).emit("answer-progress", { answered_count: 0, player_count: room.players.size });
   clearTimeout(room.timer);
@@ -222,7 +225,7 @@ export function registerGameSockets(io) {
       const pin = String(rawPin || "").trim();
       const nickname = String(rawName || "").trim().replace(/\s+/g, " ").slice(0, 24);
       const room = rooms.get(pin);
-      if (!/^\d{6}$/.test(pin) || !room || room.phase !== "lobby") return callback({ ok: false, message: "Game PIN not found or the game has already started." });
+      if (!/^\d{6}$/.test(pin) || !room || room.phase !== "lobby" || room.acceptingPlayers === false) return callback({ ok: false, message: "Game PIN not found or the host has closed joining." });
       if (nickname.length < 2) return callback({ ok: false, message: "Choose a nickname with at least 2 characters." });
       if (room.players.size >= 100) return callback({ ok: false, message: "This room has reached its 100-player limit." });
       if ([...room.players.values()].some((player) => player.nickname.toLowerCase() === nickname.toLowerCase())) {
@@ -259,7 +262,7 @@ export function registerGameSockets(io) {
         // Let an in-flight answer finish before moving its socket-keyed answer state.
         await Promise.all([...(room.pendingAnswerWrites || [])]);
         const saved = await query(
-          "SELECT id, nickname, avatar_id, score, current_streak, best_streak, correct_answers, total_answers FROM game_players WHERE session_id=$1 AND reconnect_token_hash=$2",
+          "SELECT id, nickname, avatar_id, score, current_streak, best_streak, correct_answers, total_answers, removed_at FROM game_players WHERE session_id=$1 AND reconnect_token_hash=$2",
           [room.id, hashReconnectToken(reconnectToken)]
         );
         const row = saved.rows[0];
@@ -554,6 +557,7 @@ export async function restoreActiveGames(io) {
 
       const players = new Map();
       for (const row of playerResult.rows) {
+        if (row.removed_at) continue;
         const offlineSocketId = `offline-${row.id}`;
         players.set(offlineSocketId, {
           id: row.id,
