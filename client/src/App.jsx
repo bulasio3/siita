@@ -42,7 +42,7 @@ function App() {
   const [view, setView] = useState(() => window.location.pathname.replace(/\/+$/, "") === "/admin" ? "admin-login" : "home");
   const [pin, setPin] = useState("");
   const [nickname, setNickname] = useState("");
-  const [avatarId, setAvatarId] = useState(() => localStorage.getItem("siita_avatar_id") || "fox");
+  const [avatarId, setAvatarId] = useState("fox");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [token, setToken] = useState(() => localStorage.getItem("siita_admin_token") || "");
@@ -459,10 +459,10 @@ function App() {
   };
   const joinGame = () => {
     setBusy(true); setMessage("");
-    socket.emit("player-join-game", { pin, nickname, avatarId }, (result) => {
+    socket.emit("player-join-game", { pin, nickname }, (result) => {
       setBusy(false);
       if (!result?.ok) return setMessage(result?.message || "Unable to join game.");
-      setGamePin(pin); setPlayerTitle(result.quizTitle); setAvatarId(result.avatarId || avatarId); localStorage.setItem("siita_avatar_id", result.avatarId || avatarId); setView("player");
+      setGamePin(pin); setPlayerTitle(result.quizTitle); setAvatarId(result.avatarId || "fox"); setView("player");
       localStorage.removeItem("siita_host_session");
       localStorage.setItem("siita_player_session", JSON.stringify({ pin, reconnectToken: result.reconnectToken }));
     });
@@ -528,7 +528,7 @@ function App() {
           <div className="score-card"><div className="score-card-top"><span className="mini-brand">siita.</span><span className="live-pill"><i/> LIVE</span></div><div className="question-count">QUESTION 03 / 10</div><div className="fake-question">Which answer<br/>will win it?</div><div className="answer-grid"><span className="answer answer-red">▲</span><span className="answer answer-blue">◆</span><span className="answer answer-yellow">●</span><span className="answer answer-green">■</span></div><div className="score-footer"><span>TIME LEFT</span><strong>00:15</strong></div></div>
         </div></section>
         <section className="entry-section"><div className="section-heading"><div><div className="eyebrow">JUMP INTO THE ACTION</div><h2>Ready to play?</h2></div><p>Enter your game PIN and join the room.</p></div>
-          <form className="join-panel" onSubmit={(e) => {e.preventDefault(); joinGame();}}><label>GAME PIN<input inputMode="numeric" maxLength="6" placeholder="Enter 6-digit PIN" value={pin} onChange={(e)=>setPin(e.target.value.replace(/\D/g,""))}/></label><label>YOUR NICKNAME<input maxLength="24" placeholder="Choose a nickname" value={nickname} onChange={(e)=>setNickname(e.target.value)}/></label><div className="avatar-picker"><div className="avatar-picker-heading"><strong>CHOOSE YOUR PLAYER AVATAR</strong><span>Pick your game face</span></div><div className="avatar-options">{playerAvatars.map((avatar)=><button type="button" key={avatar.id} className={"avatar-choice avatar-tone-"+avatar.tone+(avatarId===avatar.id?" selected":"")} aria-label={avatar.name+" avatar"} aria-pressed={avatarId===avatar.id} onClick={()=>{setAvatarId(avatar.id);localStorage.setItem("siita_avatar_id",avatar.id);}}><span>{avatar.face}</span></button>)}</div><div className="avatar-picked">Your avatar: <strong>{playerAvatars.find((avatar)=>avatar.id===avatarId)?.name || "Fox"}</strong></div></div><button className="primary-button" disabled={busy || pin.length!==6 || nickname.trim().length<2}>{busy ? "Joining…" : "Join game →"}</button></form>
+          <form className="join-panel" onSubmit={(e) => {e.preventDefault(); joinGame();}}><label>GAME PIN<input inputMode="numeric" maxLength="6" placeholder="Enter 6-digit PIN" value={pin} onChange={(e)=>setPin(e.target.value.replace(/\D/g,""))}/></label><label>YOUR NICKNAME<input maxLength="24" placeholder="Choose a nickname" value={nickname} onChange={(e)=>setNickname(e.target.value)}/></label><div className="avatar-auto-note"><span className="avatar-auto-icon">✦</span><span><strong>Your game character is assigned automatically.</strong><small>Join the game to discover your Siita character!</small></span><span className="avatar-auto-preview" aria-hidden="true">🦊 🐼 🐯</span></div><button className="primary-button" disabled={busy || pin.length!==6 || nickname.trim().length<2}>{busy ? "Joining…" : "Join game →"}</button></form>
         </section><footer className="footer"><span>© {new Date().getFullYear()} Siita</span><span>Made for curious minds.</span></footer></>}
 
       {view === "admin-login" && <section className="center-stage"><form className="surface-card auth-card" onSubmit={login}><div className="eyebrow">SIITA CONTROL ROOM</div><h2>Welcome back.</h2><p>Sign in to manage quizzes and questions.</p><label>ADMIN EMAIL<input type="email" required value={email} onChange={(e)=>setEmail(e.target.value)} placeholder="admin@siita.app"/></label><label>PASSWORD<input type="password" required value={password} onChange={(e)=>setPassword(e.target.value)} placeholder="Your password"/></label><button className="primary-button" disabled={busy}>{busy ? "Signing in…" : "Sign in →"}</button>{message && <p className="notice">{message}</p>}</form></section>}
@@ -572,7 +572,7 @@ function App() {
 
 function PlayerAvatar({ avatarId, size = "normal", reaction = "" }) {
   const avatar = playerAvatars.find((item) => item.id === avatarId) || playerAvatars[0];
-  return <span className={"player-avatar avatar-tone-"+avatar.tone+" avatar-size-"+size+(reaction ? " avatar-reaction-"+reaction : "")} role="img" aria-label={avatar.name+" avatar"}><span>{avatar.face}</span>{reaction && <i aria-hidden="true">{reaction==="happy" ? "✦" : "…"}</i>}</span>;
+  return <span className={"player-avatar avatar-character-"+avatar.id+" avatar-tone-"+avatar.tone+" avatar-size-"+size+(reaction ? " avatar-reaction-"+reaction : "")} role="img" aria-label={avatar.name+" avatar"}><span>{avatar.face}</span>{reaction && <i aria-hidden="true">{reaction==="happy" ? "✦" : "!"}</i>}</span>;
 }
 
 function Leaderboard({ rows, movement = {} }) {
