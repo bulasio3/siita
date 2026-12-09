@@ -416,18 +416,14 @@ input:focus,select:focus { border-color:#c7f36b; box-shadow:0 0 0 3px rgba(199,2
 .personal-score-result b { color:#f2bd48; font-size:12px; }
 .personal-score-result small { color:#aeb0c7; font-size:10px; }
 
-/* Siita player cartoon avatar selection and animated identity */
-.avatar-picker { display:grid; gap:10px; padding:14px; border:1px solid rgba(255,255,255,.1); border-radius:14px; background:rgba(255,255,255,.035); }
-.avatar-picker-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; }
-.avatar-picker-heading strong { color:#c7f36b; font-size:10px; letter-spacing:1px; }
-.avatar-picker-heading span,.avatar-picked { color:#aeb0c7; font-size:10px; }
-.avatar-options { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:9px; }
-.avatar-choice { display:grid; place-items:center; aspect-ratio:1; min-width:0; border:2px solid transparent; border-radius:13px; cursor:pointer; transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease; }
-.avatar-choice:hover { transform:translateY(-4px) rotate(-3deg); }
-.avatar-choice.selected { border-color:#c7f36b; box-shadow:0 0 0 3px rgba(199,243,107,.13),0 7px 18px rgba(0,0,0,.2); transform:translateY(-3px) scale(1.04); }
-.avatar-choice>span { font-size:clamp(24px,4vw,34px); filter:drop-shadow(0 3px 2px rgba(0,0,0,.16)); }
+/* Siita automatic character assignment and animated identity */
+.avatar-auto-note { display:flex; align-items:center; gap:12px; padding:13px 14px; border:1px solid rgba(199,243,107,.2); border-radius:14px; background:linear-gradient(110deg,rgba(199,243,107,.09),rgba(111,83,190,.09)); }
+.avatar-auto-note>span:nth-child(2) { display:grid; gap:4px; flex:1; }
+.avatar-auto-note strong { color:#eaf5d0; font-size:12px; }
+.avatar-auto-note small { color:#aeb0c7; font-size:10px; }
+.avatar-auto-icon { display:grid; place-items:center; width:34px; height:34px; border-radius:11px; color:#202a18; background:#c7f36b; font-size:20px; animation:auto-star 2s ease-in-out infinite; }
+.avatar-auto-preview { white-space:nowrap; font-size:22px; letter-spacing:-5px; filter:drop-shadow(0 3px 5px rgba(0,0,0,.2)); }
 .avatar-tone-coral { background:#ff9c8e; }.avatar-tone-orange { background:#ffbd72; }.avatar-tone-mint { background:#8de0c4; }.avatar-tone-lime { background:#c8e77b; }.avatar-tone-blue { background:#83c5ff; }.avatar-tone-pink { background:#f6a8d1; }.avatar-tone-gold { background:#f3d17c; }.avatar-tone-purple { background:#bca1ff; }.avatar-tone-violet { background:#d4a7f4; }.avatar-tone-amber { background:#f2b66f; }.avatar-tone-grey { background:#c6d1db; }.avatar-tone-yellow { background:#f5df79; }
-.avatar-picked strong { color:#fff; }
 .player-avatar { flex:0 0 auto; display:inline-grid; place-items:center; width:34px; height:34px; border:2px solid rgba(255,255,255,.75); border-radius:50%; box-shadow:0 3px 10px rgba(0,0,0,.2); animation:avatar-bob 2.8s ease-in-out infinite; }
 .player-avatar>span { font-size:21px; line-height:1; }
 .avatar-size-large { width:58px; height:58px; border-width:3px; }
@@ -488,3 +484,37 @@ input:focus,select:focus { border-color:#c7f36b; box-shadow:0 0 0 3px rgba(199,2
 .leader-row.rank-down { animation:rank-drop .55s ease both; background:rgba(255,173,116,.07); }
 @keyframes rank-drop { 0% { transform:translateY(-8px); } 55% { transform:translateY(3px); } 100% { transform:translateY(0); } }
 @media(max-width:560px) { .sound-toggle { padding:7px 9px; font-size:10px; }.host-progress-heading { align-items:flex-start; flex-direction:column; gap:5px; } }
+
+
+/* Siita character motion pack: playful idle, expressive reactions and big podium moments */
+.player-avatar { position:relative; isolation:isolate; overflow:visible; border-radius:38% 46% 42% 48%; box-shadow:0 4px 0 rgba(0,0,0,.13),0 7px 16px rgba(0,0,0,.18),inset 0 2px 0 rgba(255,255,255,.55); }
+.player-avatar::before { content:""; position:absolute; inset:3px 5px auto; height:32%; border-radius:50%; background:linear-gradient(180deg,rgba(255,255,255,.38),transparent); pointer-events:none; z-index:0; }
+.player-avatar>span { position:relative; z-index:1; display:block; transform-origin:50% 72%; filter:drop-shadow(0 2px 1px rgba(0,0,0,.12)); }
+.avatar-character-fox>span,.avatar-character-tiger>span,.avatar-character-lion>span { animation:character-ear-wiggle 3.2s ease-in-out infinite; }
+.avatar-character-robot>span,.avatar-character-alien>span { animation:character-hover 2.5s ease-in-out infinite; }
+.avatar-character-frog>span,.avatar-character-chick>span { animation:character-hop 2.8s ease-in-out infinite; }
+.avatar-character-panda>span,.avatar-character-koala>span { animation:character-sway 3.4s ease-in-out infinite; }
+.avatar-character-cat>span,.avatar-character-monkey>span,.avatar-character-unicorn>span { animation:character-curious 3s ease-in-out infinite; }
+.avatar-reaction-happy { animation:character-celebrate .72s cubic-bezier(.2,1.4,.4,1) 3!important; }
+.avatar-reaction-happy>span { animation:character-face-cheer .5s ease-in-out 4!important; }
+.avatar-reaction-oops { animation:character-disappointed .58s ease-in-out 2!important; }
+.avatar-reaction-oops>i { display:grid; place-items:center; width:22px; height:22px; border:2px solid rgba(255,255,255,.9); border-radius:50%; background:#ff9c8e; color:#542b35!important; font-size:13px!important; box-shadow:0 3px 8px rgba(0,0,0,.2); }
+.reaction-result .player-avatar { width:78px; height:78px; border-width:3px; box-shadow:0 7px 0 rgba(0,0,0,.12),0 12px 28px rgba(0,0,0,.2),inset 0 3px 0 rgba(255,255,255,.65); }
+.reaction-result .player-avatar>span { font-size:48px; }
+.winner-celebration .player-avatar { animation:character-champion .85s cubic-bezier(.2,1.5,.4,1) 3!important; }
+.winner-celebration .player-avatar>span { animation:character-face-cheer .55s ease-in-out 5!important; }
+.podium-winner .player-avatar { outline:4px solid rgba(255,255,255,.14); outline-offset:3px; }
+.lobby-player-chip .player-avatar { transition:transform .2s; }
+.lobby-player-chip:hover .player-avatar { transform:translateY(-5px) rotate(7deg) scale(1.1); }
+@keyframes auto-star { 0%,100% { transform:rotate(0) scale(1); } 50% { transform:rotate(18deg) scale(1.12); } }
+@keyframes character-ear-wiggle { 0%,82%,100% { transform:rotate(0) translateY(0); } 86% { transform:rotate(-7deg) translateY(-2px); } 92% { transform:rotate(7deg) translateY(-2px); } }
+@keyframes character-hover { 0%,100% { transform:translateY(0) rotate(-2deg); } 50% { transform:translateY(-5px) rotate(2deg); } }
+@keyframes character-hop { 0%,78%,100% { transform:translateY(0) scale(1); } 84% { transform:translateY(-6px) scale(1.04,.96); } 90% { transform:translateY(0) scale(.97,1.04); } }
+@keyframes character-sway { 0%,100% { transform:rotate(-3deg); } 50% { transform:rotate(3deg); } }
+@keyframes character-curious { 0%,75%,100% { transform:rotate(0) scale(1); } 82% { transform:rotate(-8deg) scale(1.06); } 90% { transform:rotate(5deg) scale(1.02); } }
+@keyframes character-celebrate { 0%,100% { transform:translateY(0) rotate(0) scale(1); } 25% { transform:translateY(-17px) rotate(-13deg) scale(1.13); } 50% { transform:translateY(0) rotate(12deg) scale(.96,1.08); } 75% { transform:translateY(-9px) rotate(-7deg) scale(1.08); } }
+@keyframes character-face-cheer { 0%,100% { transform:scale(1) rotate(0); } 50% { transform:scale(1.18) rotate(8deg); } }
+@keyframes character-disappointed { 0%,100% { transform:translateX(0) rotate(0); } 20% { transform:translateX(-7px) rotate(-9deg); } 45% { transform:translateX(7px) rotate(9deg); } 70% { transform:translateY(3px) rotate(-4deg) scale(.94); } }
+@keyframes character-champion { 0%,100% { transform:translateY(0) rotate(0) scale(1); } 22% { transform:translateY(-20px) rotate(-12deg) scale(1.18); } 48% { transform:translateY(0) rotate(12deg) scale(.95,1.1); } 72% { transform:translateY(-11px) rotate(-7deg) scale(1.12); } }
+@media(prefers-reduced-motion:reduce) { .player-avatar,.player-avatar>span,.avatar-auto-icon,.avatar-reaction-happy,.avatar-reaction-oops,.winner-celebration .player-avatar { animation:none!important; } }
+@media(max-width:560px) { .avatar-auto-note { gap:8px; padding:11px; }.avatar-auto-preview { font-size:19px; } }
