@@ -72,6 +72,7 @@ async function startQuestion(io, room) {
     return;
   }
   room.phase = "question";
+  room.acceptingPlayers = false;
   room.paused = false;
   room.pauseRemainingMs = null;
   room.questionStartedAt = Date.now();
