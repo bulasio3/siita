@@ -253,6 +253,12 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (!announcement) return;
+    const timer = setTimeout(() => setAnnouncement(""), 6000);
+    return () => clearTimeout(timer);
+  }, [announcement]);
+
+  useEffect(() => {
     if (!currentQuestion || gamePaused || !["host-question", "player-question"].includes(view)) return;
     const timer = setInterval(() => {
       const end = currentQuestion.ends_at ? new Date(currentQuestion.ends_at).getTime() : Date.now() + secondsLeft * 1000;
