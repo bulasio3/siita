@@ -16,22 +16,23 @@ const assignPlayerAvatar = (room) => {
 
 function publicPlayers(room) {
   return [...room.players.values()]
+    .filter((player) => !player.removed)
     .map(({ id, nickname, avatarId, score, connected, currentStreak, bestStreak, correctAnswers, totalAnswers }) => ({ id, nickname, avatar_id: avatarId || "fox", score, connected: connected !== false, current_streak: currentStreak || 0, best_streak: bestStreak || 0, correct_answers: correctAnswers || 0, total_answers: totalAnswers || 0 }))
     .sort((a, b) => b.score - a.score);
 }
 
 function sendLobby(io, pin, room) {
-  io.to(pin).emit("lobby-updated", { pin, players: publicPlayers(room) });
+  io.to(pin).emit("lobby-updated", { pin, players: publicPlayers(room), accepting_players: room.acceptingPlayers !== false });
 }
 
 function sendHostState(socket, room) {
   if (room.phase === "lobby") {
-    socket.emit("lobby-updated", { pin: room.pin, players: publicPlayers(room) });
+    socket.emit("lobby-updated", { pin: room.pin, players: publicPlayers(room), accepting_players: room.acceptingPlayers !== false });
   } else if (room.phase === "question") {
     const question = room.questions[room.currentIndex];
     socket.emit("question-started", {
       ...publicQuestion(question, room.currentIndex, room.questions.length),
-      ends_at: room.questionStartedAt + question.time_limit * 1000
+      ends_at: room.questionEndsAt || room.questionStartedAt + question.time_limit * 1000
     });
     socket.emit("answer-progress", { answered_count: room.answers.size, player_count: room.players.size });
   } else if (room.phase === "results") {
@@ -90,7 +91,7 @@ async function startQuestion(io, room) {
   });
   io.to(room.pin).emit("answer-progress", { answered_count: 0, player_count: room.players.size });
   clearTimeout(room.timer);
-  room.timer = setTimeout(() => revealResults(io, room), question.time_limit * 1000);
+  room.timer = setTimeout(() => revealResults(io, room), Math.max(0, room.questionEndsAt - Date.now()));
 }
 
 async function revealResults(io, room) {
@@ -202,10 +203,10 @@ export function registerGameSockets(io) {
         socket.data.hostPin = pin;
         socket.join(pin);
         await query("UPDATE game_sessions SET host_socket_id=$1 WHERE id=$2", [socket.id, room.id]);
-        callback({ ok: true, pin, quiz: room.quiz, phase: room.phase, showAnswerText: room.showAnswerText });
+        callback({ ok: true, pin, quiz: room.quiz, phase: room.phase, showAnswerText: room.showAnswerText, acceptingPlayers: room.acceptingPlayers !== false, paused: room.paused === true });
         if (room.phase === "question") {
           const question = room.questions[room.currentIndex];
-          if (Date.now() >= room.questionStartedAt + question.time_limit * 1000) {
+          if (!room.paused && Date.now() >= (room.questionEndsAt || room.questionStartedAt + question.time_limit * 1000)) {
             await revealResults(io, room);
             return;
           }
@@ -262,7 +263,7 @@ export function registerGameSockets(io) {
           [room.id, hashReconnectToken(reconnectToken)]
         );
         const row = saved.rows[0];
-        if (!row) return callback({ ok: false, message: "Your reconnect session was not recognised." });
+        if (!row || row.removed_at) return callback({ ok: false, message: row?.removed_at ? "The host removed you from this game." : "Your reconnect session was not recognised." });
         const entry = [...room.players.entries()].find(([, player]) => String(player.id) === String(row.id));
         if (!entry) return callback({ ok: false, message: "This player session is no longer active." });
         const [oldSocketId, player] = entry;
@@ -292,7 +293,7 @@ export function registerGameSockets(io) {
           sendLobby(io, pin, room);
         } else if (room.phase === "question") {
           const question = room.questions[room.currentIndex];
-          const endsAt = room.questionStartedAt + question.time_limit * 1000;
+          const endsAt = room.questionEndsAt || room.questionStartedAt + question.time_limit * 1000;
           if (Date.now() >= endsAt) {
             // revealResults broadcasts to the entire room, including this reconnecting socket.
             await revealResults(io, room);
@@ -335,14 +336,108 @@ export function registerGameSockets(io) {
       }
     });
 
+    socket.on("host-pause-game", ({ pin } = {}, callback = () => {}) => {
+      const room = rooms.get(String(pin || ""));
+      if (!room || room.hostId !== socket.id) return callback({ ok: false, message: "Only the host can control this game." });
+      if (room.phase !== "question" || room.paused) return callback({ ok: false, message: "The game cannot be paused right now." });
+      room.pauseRemainingMs = Math.max(0, room.questionEndsAt - Date.now());
+      room.paused = true;
+      clearTimeout(room.timer);
+      io.to(room.pin).emit("game-paused", { paused: true, remaining_ms: room.pauseRemainingMs });
+      callback({ ok: true });
+    });
+
+    socket.on("host-resume-game", ({ pin } = {}, callback = () => {}) => {
+      const room = rooms.get(String(pin || ""));
+      if (!room || room.hostId !== socket.id) return callback({ ok: false, message: "Only the host can control this game." });
+      if (room.phase !== "question" || !room.paused) return callback({ ok: false, message: "The game is not paused." });
+      const question = room.questions[room.currentIndex];
+      const remaining = Math.max(0, Number(room.pauseRemainingMs) || 0);
+      room.questionStartedAt = Date.now() - (question.time_limit * 1000 - remaining);
+      room.questionEndsAt = Date.now() + remaining;
+      room.paused = false;
+      room.pauseRemainingMs = null;
+      room.timer = setTimeout(() => revealResults(io, room), remaining);
+      io.to(room.pin).emit("game-paused", { paused: false, ends_at: room.questionEndsAt });
+      callback({ ok: true });
+    });
+
+    socket.on("host-add-time", ({ pin, seconds = 10 } = {}, callback = () => {}) => {
+      const room = rooms.get(String(pin || ""));
+      if (!room || room.hostId !== socket.id) return callback({ ok: false, message: "Only the host can control this game." });
+      if (room.phase !== "question") return callback({ ok: false, message: "Extra time is only available during a question." });
+      const amount = Math.max(5, Math.min(30, Number(seconds) || 10));
+      if (room.paused) room.pauseRemainingMs += amount * 1000;
+      else {
+        room.questionEndsAt += amount * 1000;
+        clearTimeout(room.timer);
+        room.timer = setTimeout(() => revealResults(io, room), Math.max(0, room.questionEndsAt - Date.now()));
+      }
+      room.questions[room.currentIndex].time_limit += amount;
+      io.to(room.pin).emit("question-time-updated", { ends_at: room.paused ? null : room.questionEndsAt, remaining_ms: room.paused ? room.pauseRemainingMs : null, paused: room.paused, time_limit: room.questions[room.currentIndex].time_limit });
+      callback({ ok: true, seconds: amount });
+    });
+
+    socket.on("host-skip-question", async ({ pin } = {}, callback = () => {}) => {
+      const room = rooms.get(String(pin || ""));
+      if (!room || room.hostId !== socket.id) return callback({ ok: false, message: "Only the host can control this game." });
+      if (room.phase !== "question") return callback({ ok: false, message: "There is no active question to skip." });
+      try {
+        if (room.paused) room.paused = false;
+        await revealResults(io, room);
+        callback({ ok: true });
+      } catch (error) {
+        console.error("host-skip-question:", error);
+        callback({ ok: false, message: "Unable to skip this question." });
+      }
+    });
+
+    socket.on("host-toggle-joining", ({ pin, accepting } = {}, callback = () => {}) => {
+      const room = rooms.get(String(pin || ""));
+      if (!room || room.hostId !== socket.id || room.phase !== "lobby") return callback({ ok: false, message: "Joining can only be changed by the host in the lobby." });
+      room.acceptingPlayers = accepting === true;
+      sendLobby(io, room.pin, room);
+      callback({ ok: true, acceptingPlayers: room.acceptingPlayers });
+    });
+
+    socket.on("host-remove-player", async ({ pin, playerId } = {}, callback = () => {}) => {
+      const room = rooms.get(String(pin || ""));
+      if (!room || room.hostId !== socket.id) return callback({ ok: false, message: "Only the host can remove players." });
+      const entry = [...room.players.entries()].find(([, player]) => String(player.id) === String(playerId));
+      if (!entry) return callback({ ok: false, message: "That player is no longer in the room." });
+      const [playerSocketId, player] = entry;
+      try {
+        await query("UPDATE game_players SET removed_at=NOW(), socket_id=NULL WHERE id=$1 AND session_id=$2", [player.id, room.id]);
+        player.removed = true;
+        room.players.delete(playerSocketId);
+        io.to(playerSocketId).emit("player-removed", { message: "The host removed you from this game." });
+        io.sockets.sockets.get(playerSocketId)?.leave(room.pin);
+        sendLobby(io, room.pin, room);
+        io.to(room.pin).emit("answer-progress", { answered_count: room.answers.size, player_count: room.players.size });
+        callback({ ok: true });
+      } catch (error) {
+        console.error("host-remove-player:", error);
+        callback({ ok: false, message: "Unable to remove this player." });
+      }
+    });
+
+    socket.on("host-announcement", ({ pin, message: rawMessage } = {}, callback = () => {}) => {
+      const room = rooms.get(String(pin || ""));
+      if (!room || room.hostId !== socket.id) return callback({ ok: false, message: "Only the host can make announcements." });
+      const announcement = String(rawMessage || "").trim().replace(/\\s+/g, " ").slice(0, 180);
+      if (!announcement) return callback({ ok: false, message: "Enter an announcement first." });
+      io.to(room.pin).emit("host-announcement", { message: announcement, sent_at: Date.now() });
+      callback({ ok: true });
+    });
+
     socket.on("player-submit-answer", async ({ answer, option } = {}, callback = () => {}) => {
       const pin = socket.data.playerPin;
       const room = rooms.get(pin);
       const player = room?.players.get(socket.id);
       const question = room?.questions[room.currentIndex];
-      if (!room || !player || room.phase !== "question" || room.answers.has(socket.id)) return callback({ ok: false, message: "Your answer was not accepted." });
+      if (!room || !player || room.phase !== "question" || room.paused || room.answers.has(socket.id)) return callback({ ok: false, message: "Your answer was not accepted." });
       const elapsed = Math.max(0, Date.now() - room.questionStartedAt);
-      if (elapsed >= question.time_limit * 1000) { revealResults(io, room); return callback({ ok: false, message: "Time is up. Your answer was not accepted." }); }
+      if (elapsed >= (room.questionEndsAt - room.questionStartedAt)) { revealResults(io, room); return callback({ ok: false, message: "Time is up. Your answer was not accepted." }); }
       const evaluated = scoreQuestionAnswer(question, answer || { option }, elapsed);
       if (!evaluated) return callback({ ok: false, message: "Submit a valid answer for this question." });
       const { selected, response, isCorrect } = evaluated;
@@ -448,7 +543,7 @@ export async function restoreActiveGames(io) {
       const [questionResult, playerResult] = await Promise.all([
         Promise.resolve({ rows: Array.isArray(session.question_snapshot) && session.question_snapshot.length ? session.question_snapshot : (await query("SELECT * FROM questions WHERE quiz_id=$1 ORDER BY position, id", [session.quiz_id])).rows }),
         query(
-          "SELECT id, nickname, avatar_id, score, current_streak, best_streak, correct_answers, total_answers, reconnect_token_hash FROM game_players WHERE session_id=$1 ORDER BY joined_at, id",
+          "SELECT id, nickname, avatar_id, score, current_streak, best_streak, correct_answers, total_answers, reconnect_token_hash, removed_at FROM game_players WHERE session_id=$1 ORDER BY joined_at, id",
           [session.id]
         )
       ]);
