@@ -6,6 +6,13 @@ const rooms = new Map();
 const makePin = () => String(randomInt(100000, 1000000));
 const makeReconnectToken = () => randomBytes(32).toString("hex");
 const hashReconnectToken = (token) => createHash("sha256").update(token).digest("hex");
+const PLAYER_AVATAR_IDS = ["fox","tiger","panda","frog","robot","cat","monkey","alien","unicorn","lion","koala","chick"];
+const assignPlayerAvatar = (room) => {
+  const used = new Set([...room.players.values()].map((player) => player.avatarId).filter(Boolean));
+  const available = PLAYER_AVATAR_IDS.filter((id) => !used.has(id));
+  const choices = available.length ? available : PLAYER_AVATAR_IDS;
+  return choices[randomInt(0, choices.length)];
+};
 
 function publicPlayers(room) {
   return [...room.players.values()]
@@ -210,11 +217,9 @@ export function registerGameSockets(io) {
       }
     });
 
-    socket.on("player-join-game", async ({ pin: rawPin, nickname: rawName, avatarId: rawAvatar } = {}, callback = () => {}) => {
+    socket.on("player-join-game", async ({ pin: rawPin, nickname: rawName } = {}, callback = () => {}) => {
       const pin = String(rawPin || "").trim();
       const nickname = String(rawName || "").trim().replace(/\s+/g, " ").slice(0, 24);
-      const allowedAvatars = new Set(["fox","tiger","panda","frog","robot","cat","monkey","alien","unicorn","lion","koala","chick"]);
-      const avatarId = allowedAvatars.has(rawAvatar) ? rawAvatar : "fox";
       const room = rooms.get(pin);
       if (!/^\d{6}$/.test(pin) || !room || room.phase !== "lobby") return callback({ ok: false, message: "Game PIN not found or the game has already started." });
       if (nickname.length < 2) return callback({ ok: false, message: "Choose a nickname with at least 2 characters." });
@@ -222,6 +227,7 @@ export function registerGameSockets(io) {
       if ([...room.players.values()].some((player) => player.nickname.toLowerCase() === nickname.toLowerCase())) {
         return callback({ ok: false, message: "That nickname is already taken in this room." });
       }
+      const avatarId = assignPlayerAvatar(room);
       try {
         const reconnectToken = makeReconnectToken();
         const result = await query(
