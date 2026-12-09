@@ -35,6 +35,7 @@ function sendHostState(socket, room) {
       ends_at: room.questionEndsAt || room.questionStartedAt + question.time_limit * 1000
     });
     socket.emit("answer-progress", { answered_count: room.answers.size, player_count: room.players.size });
+    if (room.paused) socket.emit("game-paused", { paused: true, remaining_ms: room.pauseRemainingMs || 0 });
   } else if (room.phase === "results") {
     const question = room.questions[room.currentIndex];
     socket.emit("question-results", {
@@ -297,12 +298,13 @@ export function registerGameSockets(io) {
         } else if (room.phase === "question") {
           const question = room.questions[room.currentIndex];
           const endsAt = room.questionEndsAt || room.questionStartedAt + question.time_limit * 1000;
-          if (Date.now() >= endsAt) {
+          if (!room.paused && Date.now() >= endsAt) {
             // revealResults broadcasts to the entire room, including this reconnecting socket.
             await revealResults(io, room);
           } else {
-            socket.emit("question-started", { ...publicQuestion(question, room.currentIndex, room.questions.length), ends_at: endsAt });
+            socket.emit("question-started", { ...publicQuestion(question, room.currentIndex, room.questions.length), ends_at: room.paused ? null : endsAt });
             socket.emit("answer-progress", { answered_count: room.answers.size, player_count: room.players.size });
+            if (room.paused) socket.emit("game-paused", { paused: true, remaining_ms: room.pauseRemainingMs || 0 });
             if (room.answers.has(socket.id)) {
               const savedAnswer = room.answers.get(socket.id);
               socket.emit("answer-locked", { submitted: true });
