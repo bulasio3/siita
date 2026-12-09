@@ -409,6 +409,7 @@ export function registerGameSockets(io) {
     socket.on("host-remove-player", async ({ pin, playerId } = {}, callback = () => {}) => {
       const room = rooms.get(String(pin || ""));
       if (!room || room.hostId !== socket.id) return callback({ ok: false, message: "Only the host can remove players." });
+      await Promise.all([...room.pendingAnswerWrites]);
       const entry = [...room.players.entries()].find(([, player]) => String(player.id) === String(playerId));
       if (!entry) return callback({ ok: false, message: "That player is no longer in the room." });
       const [playerSocketId, player] = entry;
@@ -416,6 +417,7 @@ export function registerGameSockets(io) {
         await query("UPDATE game_players SET removed_at=NOW(), socket_id=NULL WHERE id=$1 AND session_id=$2", [player.id, room.id]);
         player.removed = true;
         room.players.delete(playerSocketId);
+        room.answers.delete(playerSocketId);
         io.to(playerSocketId).emit("player-removed", { message: "The host removed you from this game." });
         io.sockets.sockets.get(playerSocketId)?.leave(room.pin);
         sendLobby(io, room.pin, room);
