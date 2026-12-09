@@ -175,6 +175,7 @@ export async function initialiseDatabase() {
     CREATE INDEX IF NOT EXISTS idx_answers_session ON answers(session_id);
     ALTER TABLE game_players ADD COLUMN IF NOT EXISTS reconnect_token_hash TEXT;
     ALTER TABLE game_players ADD COLUMN IF NOT EXISTS avatar_id VARCHAR(24) NOT NULL DEFAULT 'fox';
+    ALTER TABLE game_players ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ;
     ALTER TABLE game_sessions ADD COLUMN IF NOT EXISTS host_reconnect_token_hash TEXT;
     ALTER TABLE game_sessions ADD COLUMN IF NOT EXISTS question_started_at TIMESTAMPTZ;
     ALTER TABLE game_sessions ADD COLUMN IF NOT EXISTS current_question INTEGER NOT NULL DEFAULT 0;
